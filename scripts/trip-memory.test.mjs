@@ -88,6 +88,8 @@ test("a rebuilt planner or trip day records what she changed", () => {
 
 test("houndstooth is a pattern; patterns are stored lowercase and shown capitalised", () => {
   assert.ok(PATTERNS.includes("houndstooth"));
+  assert.ok(PATTERNS.includes("lace"));
+  assert.equal(patternLabel("lace"), "Lace");
   assert.ok(PATTERNS.every(p => p === p.toLowerCase()), "readers compare 'solid'");
   assert.equal(patternLabel("houndstooth"), "Houndstooth");
   assert.equal(patternLabel("polka-dot"), "Polka Dot");

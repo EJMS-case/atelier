@@ -176,8 +176,10 @@ export const BAG_NAME_RE = /\b(bag|purse|tote|clutch|handbag|satchel|hobo|pouch|
 // lowercase — every reader compares `pattern !== "solid"` — and shown to her
 // capitalised through patternLabel (owner, 2026-11-12: "add houndstooth to the
 // patterns … make it so colors and patterns and materials are auto
-// capitalized").
-export const PATTERNS = ["solid", "striped", "plaid", "houndstooth", "floral", "abstract", "animal", "polka-dot"];
+// capitalized"). Lace added 2026-12-07 (owner: "Add lace to the print
+// options please") — a lace piece reads as a statement, as the word in a
+// name already did (isStatementPiece).
+export const PATTERNS = ["solid", "striped", "plaid", "houndstooth", "floral", "abstract", "animal", "polka-dot", "lace"];
 export const patternLabel = (p) => (p === "polka-dot" ? "Polka Dot" : capitalizeWords(p));
 
 // "light wash denim" → "Light Wash Denim", "off-white" → "Off-White". Only a

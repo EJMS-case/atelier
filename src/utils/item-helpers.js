@@ -578,6 +578,7 @@ const STATEMENT_PATTERNS = new Set([
   "abstract", "abstract print", "graphic", "graphic print", "print",
   "animal", "leopard", "zebra", "snake", "cheetah", "tiger",
   "paisley",
+  "lace",
   "tie-dye", "tie dye",
   "geometric",
   "camouflage", "camo",
