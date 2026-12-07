@@ -5,6 +5,7 @@ import { analyzeColorAI } from "../lib/ai/stylist.js";
 import ColorResultCard from "./ColorResultCard.jsx";
 import ShoppingDimensionsCard from "./ShoppingDimensionsCard.jsx";
 import Thumb from "./Thumb.jsx";
+import { pieceKindLine } from "../utils/item-helpers.js";
 
 export default function ColorAdvisorView({ items, apiKey, onBack }) {
   const [mode, setMode]           = useState("analyze");
@@ -184,7 +185,7 @@ export default function ColorAdvisorView({ items, apiKey, onBack }) {
                       : <div style={{...s.auditThumb, background:"var(--color-surface-3)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:14, color:"var(--color-border-muted)"}}>{item.category?.[0]}</div>}
                     <div style={s.auditInfo}>
                       <div style={s.auditName}>{item.name}</div>
-                      <div style={s.auditCat}>{item.category}{item.subcategory ? ` · ${item.subcategory}` : ""}</div>
+                      <div style={s.auditCat}>{pieceKindLine(item)}</div>
                       {item.analysis?.colorDescription && (
                         <div style={s.auditColorDesc}>{item.analysis.colorDescription}</div>
                       )}

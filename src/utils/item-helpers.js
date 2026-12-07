@@ -4,7 +4,7 @@
 // weather filter, color-filter predicate, sort comparators, sleeve classifier,
 // taxonomy migration, and the server-wins mergeItems.
 
-import { BAG_SUBCATEGORIES, BAG_NAME_RE, ATHLEISURE_SUBCATEGORY_ALIASES, weatherMatches, CATEGORY_ORDER, TAXONOMY, getSubcatL2, getL3Options } from "../constants/taxonomy.js";
+import { BAG_SUBCATEGORIES, BAG_NAME_RE, ATHLEISURE_SUBCATEGORY_ALIASES, weatherMatches, CATEGORY_ORDER, TAXONOMY, getSubcatL2, getL3Options, patternLabel } from "../constants/taxonomy.js";
 import {
   COLOR_SORT_ORDER, SLEEVE_SORT, LENGTH_SORT, WEIGHT_SORT,
   COLOR_FAMILY_RANGES, familyForColorString, effectiveColorFamily,
@@ -494,6 +494,36 @@ export function isHosieryItem(item) {
   return /\b(hosiery|stockings?|tights|fishnets?)\b/i.test(
     (item.subcategory || "") + " " + (item.name || "")
   );
+}
+
+// ── THE SMALL LINE UNDER A PIECE ────────────────────────────────────────────
+// Owner, 2026-12-07, on a picker full of stockings captioned "Sheer":
+// "Rather than it saying 'sheer' or 'semi sheer' in the small text under the
+// stockings, can you have it say the color and print? … throughout the app."
+// Her hosiery names already carry the opacity ("Play Sheer stockings"), and
+// eight pairs of the same name differ only by colour — so a pair's line is its
+// colour and, when it has one, its print: "Burgundy", "Black · Floral",
+// "Black · Fishnet". Every other piece keeps its subcategory. ONE reader:
+// every caption calls pieceSubLabel (or pieceCaption where the category is
+// not also shown), never `it.subcategory` directly.
+export function pieceSubLabel(item) {
+  if (!item) return "";
+  if (!isHosieryItem(item)) return item.subcategory || "";
+  const pat = String(item.pattern || "").toLowerCase().trim();
+  const print = pat && pat !== "solid" ? patternLabel(pat)
+    : item.subcategory === "Fishnet" ? "Fishnet" : "";
+  const line = [String(item.color || "").trim(), print].filter(Boolean).join(" · ");
+  return line || item.subcategory || "";
+}
+/** The caption alone: the sub-label, else the category. */
+export function pieceCaption(item) {
+  return pieceSubLabel(item) || item?.category || "";
+}
+/** "Accessories · Burgundy" — the category, then the sub-label when there is one. */
+export function pieceKindLine(item, sep = " · ") {
+  if (!item) return "";
+  const sub = pieceSubLabel(item);
+  return sub ? `${item.category || ""}${sep}${sub}` : (item.category || "");
 }
 
 // ── BARE-LEG LOWER HALF ─────────────────────────────────────────────────────

@@ -82,3 +82,29 @@ test("a place key reads as she would name it", () => {
   assert.equal(placeNameForKey("place:las vegas", CLOSETS), "Las Vegas");
   assert.equal(placeNameForKey(`closet:${AZ}`, CLOSETS), "Arizona");
 });
+
+// ── The small line under a pair of stockings (owner, 2026-12-07: "Rather than
+// it saying 'sheer' … say the color and print … throughout the app") ─────────
+import { pieceSubLabel, pieceCaption, pieceKindLine } from "../src/utils/item-helpers.js";
+import { readFileSync as readCaptionSrc } from "node:fs";
+test("a pair of stockings is captioned by colour and print; every other piece by subcategory", () => {
+  const st = (o) => ({ category: "Accessories", name: "Play Sheer stockings", ...o });
+  assert.equal(pieceCaption(st({ subcategory: "Semi-Opaque", color: "Burgundy", pattern: "solid" })), "Burgundy");
+  assert.equal(pieceCaption(st({ subcategory: "Sheer", color: "Black", pattern: "floral" })), "Black · Floral");
+  assert.equal(pieceCaption(st({ subcategory: "Sheer", color: "Black", pattern: "polka-dot" })), "Black · Polka Dot");
+  assert.equal(pieceCaption(st({ subcategory: "Fishnet", color: "Black", pattern: "" })), "Black · Fishnet");
+  assert.equal(pieceCaption(st({ subcategory: "Sheer", color: "", pattern: "" })), "Sheer");
+  assert.equal(pieceKindLine(st({ subcategory: "Sheer", color: "Nude" })), "Accessories · Nude");
+  assert.equal(pieceCaption({ category: "Tops", subcategory: "Blouses", color: "Black" }), "Blouses");
+  assert.equal(pieceSubLabel({ category: "Tops", color: "Black" }), "");
+  assert.equal(pieceKindLine({ category: "Tops", color: "Black" }), "Tops");
+});
+test("no caption reads the subcategory around the one reader", () => {
+  const files = ["src/App.jsx", "src/components/ItemCard.jsx", "src/components/SetEditModal.jsx", "src/components/ColorAdvisorView.jsx",
+    "src/features/planner/MustIncludePicker.jsx", "src/features/planner/CalendarView.jsx", "src/features/profile/StyleProfileView.jsx", "src/components/ItemDetailSheet.jsx"];
+  for (const f of files) {
+    const src = readCaptionSrc(new URL(`../${f}`, import.meta.url), "utf8");
+    assert.ok(!/(^|[^$])\{\s*(it|item)\.subcategory \|\| (it|item)\.category\s*\}/m.test(src), `${f} captions with subcategory || category`);
+    assert.ok(!/\{(it|item)\.category\}\{(it|item)\.subcategory \?/.test(src), `${f} captions with category · subcategory`);
+  }
+});

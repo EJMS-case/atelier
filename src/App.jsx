@@ -12,7 +12,7 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { s, ss } from "./ui/styles.js";
 import { icons, Icon } from "./ui/icons.jsx";
 import { SET_TAGS, STYLE_ME_OCCASIONS, subcatMatches, MISC_CATEGORY, countCloset } from "./constants/taxonomy.js";
-import { defaultSortComparator, matchesColorFilter, mergeItems, slotForItem, formalityOf, onFormalityScale, FORMALITY_SCALE } from "./utils/item-helpers.js";
+import { defaultSortComparator, matchesColorFilter, mergeItems, slotForItem, formalityOf, onFormalityScale, FORMALITY_SCALE, pieceKindLine } from "./utils/item-helpers.js";
 import { computeFilterChips } from "./utils/style-filters.js";
 import { resolveRequestedPieces, requestForPiece } from "./utils/free-text-match.js";
 import RequestReadBack from "./features/stylist/RequestReadBack.jsx";
@@ -1898,7 +1898,7 @@ export default function App() {
           )}
         </div>
         <div style={s.cardBody}>
-          <div style={s.cardCat}>{item.category}{item.subcategory ? ` · ${item.subcategory}` : ""}</div>
+          <div style={s.cardCat}>{pieceKindLine(item)}</div>
           <div style={s.cardName}>{item.name}</div>
           {/* Where the piece is filed, so a shelf's gaps show while she selects. */}
           {(() => { const f = formalityOf(item); return (

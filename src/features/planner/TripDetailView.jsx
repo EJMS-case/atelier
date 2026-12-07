@@ -18,7 +18,7 @@ import { tripStatusActions, statusOf, isTripUnderway, dueToStartLine } from "./t
 import EditorialCollage from "../../components/EditorialCollage.jsx";
 import TrimmedImage from "../../components/TrimmedImage.jsx";
 import { outfitsOf, newOutfitId, buildPlanPayload, flattenPlanItemIds, outfitCoverageGaps, tripCommittedIds, DAYPART_EVENING, occasionsOfLook } from "./outfits.js";
-import { resolveItemIds } from "../../utils/item-helpers.js";
+import { resolveItemIds, isHosieryItem, pieceSubLabel } from "../../utils/item-helpers.js";
 import { TRIP_ACTIVITIES, buildDailyOutfits, eveningForDay } from "./tripPacker.js";
 import MustIncludePicker from "./MustIncludePicker.jsx";
 import { bringNextKey, starredFor, loadBringNext } from "./bringNext.js";
@@ -1763,7 +1763,8 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 12, color: PALETTE.ink, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</div>
                       <div style={{ fontSize: 10, color: PALETTE.muted, marginTop: 1 }}>
-                        {item.color ? `${item.color} · ` : ""}
+                        {/* Colour, and a pair of stockings' print too (pieceSubLabel). */}
+                        {isHosieryItem(item) && pieceSubLabel(item) ? `${pieceSubLabel(item)} · ` : item.color ? `${item.color} · ` : ""}
                         {wornDays.length === 0
                           ? "no look uses it yet"
                           : `worn day${wornDays.length === 1 ? "" : "s"} ${wornDays.join(", ")}`}
@@ -1858,7 +1859,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
                       </div>
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 12, color: PALETTE.ink, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{item.name}</div>
-                        <div style={{ fontSize: 10, color: PALETTE.muted }}>{item.category}{item.color ? ` · ${item.color}` : ""}</div>
+                        <div style={{ fontSize: 10, color: PALETTE.muted }}>{item.category}{isHosieryItem(item) && pieceSubLabel(item) ? ` · ${pieceSubLabel(item)}` : item.color ? ` · ${item.color}` : ""}</div>
                       </div>
                       <span style={{ fontSize: 11, flexShrink: 0, color: staying ? PALETTE.accent : PALETTE.muted }}>
                         {staying ? "staying" : "coming home"}

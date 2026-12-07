@@ -21,7 +21,7 @@ import {
   loadStandingPreferences, saveStandingPreferences, loadChatLessons, saveChatLessons,
 } from "../stylist/learning.js";
 import { loadTrendBrief, generateTrendBrief, trendBriefIsStale } from "../stylist/trendBrief.js";
-import { getSleeveType } from "../../utils/item-helpers.js";
+import { getSleeveType, pieceKindLine } from "../../utils/item-helpers.js";
 import { fetchAllPlans } from "../planner/plannerApi.js";
 import { familyForColorString } from "../../constants/color.js";
 import { resolveItemIds } from "../../utils/item-helpers.js";
@@ -474,7 +474,7 @@ export default function StyleProfileView({
                     style={{ display: "block", width: "100%", textAlign: "left", padding: "7px 8px", marginBottom: 4, background: "var(--color-bg)", border: "1px solid var(--color-border)", borderRadius: 6, cursor: onEditItem ? "pointer" : "default" }}>
                     <div style={{ fontSize: 12, color: "var(--color-text)" }}>
                       {critical ? "● " : "○ "}{item.name || "(unnamed)"}
-                      <span style={{ color: "var(--color-text-muted)" }}> · {item.category}{item.subcategory ? ` > ${item.subcategory}` : ""}</span>
+                      <span style={{ color: "var(--color-text-muted)" }}> · {pieceKindLine(item, " > ")}</span>
                     </div>
                     <div style={{ fontSize: 10, color: "var(--color-text-muted)", marginTop: 2 }}>
                       {issues.map(i => ISSUE_LABELS[i] || i).join(" · ")}
