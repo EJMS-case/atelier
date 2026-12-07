@@ -543,28 +543,28 @@ await check("Home → Style Intelligence", homeTool("✦ Style Intelligence"));
 await check("Home → Color Advisor", homeTool("✦ Color Advisor"));
 await check("Home → Visual AI", homeTool("✦ Visual AI"));
 // The ★ list, between trips (owner, 2026-12-07: "Where do I see / add to the
-// list of things I want to bring to Arizona?"). Home's row opens it; "+ Pick
-// from NYC" opens the NYC grid in Select with the Arizona ★ on the bar; the
-// starred piece is on the list with a ☆ that takes it off.
-await check("Home → To bring next time: pick from NYC, star, see it, take it off", async () => {
+// list of things I want to bring to Arizona?"). Home's row opens it; "+ Add
+// pieces" opens the phone pick sheet on the list itself ("It's not mobile
+// friendly" — the first version sent her to the closet grid); a tapped piece
+// lands on the list, and its ☆ takes it off.
+await check("Home → To bring next time: add from the sheet, see it, take it off", async () => {
   await homeTool("★ To bring next time")();
   await page.waitForTimeout(400);
   let text = await page.evaluate(() => document.body.innerText);
   if (!/★ Arizona/.test(text)) throw new Error("the Arizona list did not render");
-  await clickText("button", "+ Pick from NYC");
-  await page.waitForTimeout(500);
-  const picked = await page.evaluate(() => { const c = document.querySelector('[role="button"][aria-pressed][aria-label^="Select "]'); c?.click(); return c?.getAttribute("aria-label")?.replace(/^Select /, "") || ""; });
-  if (!picked) throw new Error("no selectable card in the NYC grid");
-  await page.waitForTimeout(200);
-  await clickText("button", "★ Bring to Arizona next time");
+  if (process.env.WALK_SHOTS) await page.screenshot({ path: `${process.env.WALK_SHOTS}/bring-1-empty.png` });
+  await clickText("button", "+ Add pieces");
   await page.waitForTimeout(400);
-  await clickText("button", "✕ Cancel select");
-  await page.waitForTimeout(200);
-  await page.evaluate(() => document.querySelector('button[aria-label="Switch closet"]')?.click());
-  await page.waitForTimeout(300);
-  await clickText('[role="listbox"] button', "★ To bring next time");
-  await page.waitForTimeout(500);
   text = await page.evaluate(() => document.body.innerText);
+  if (!/TO BRING TO ARIZONA/.test(text)) throw new Error("the pick sheet did not open");
+  const picked = await page.evaluate(() => { const c = document.querySelector('button[aria-pressed="false"]'); const name = c?.querySelector("div + div")?.textContent || ""; c?.click(); return name; });
+  if (!picked) throw new Error("no piece to pick in the sheet");
+  await page.waitForTimeout(300);
+  if (process.env.WALK_SHOTS) await page.screenshot({ path: `${process.env.WALK_SHOTS}/bring-2-sheet.png` });
+  await clickText("button", "Done · 1 starred");
+  await page.waitForTimeout(400);
+  text = await page.evaluate(() => document.body.innerText);
+  if (process.env.WALK_SHOTS) await page.screenshot({ path: `${process.env.WALK_SHOTS}/bring-3-list.png` });
   if (!/1 piece/.test(text) || !text.includes(picked)) throw new Error(`the starred piece (${picked}) is not on the list`);
   await page.evaluate(() => document.querySelector('button[aria-label^="Take "][aria-label$="off the Arizona list"]')?.click());
   await page.waitForTimeout(300);

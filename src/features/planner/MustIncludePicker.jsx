@@ -33,6 +33,12 @@ export default function MustIncludePicker({
   // this place. They lead the grid after what is already pinned, and one tap
   // pins them all. A star never pins anything on its own.
   starredIds = null,
+  // The same sheet picks the ★ list (BringNextView, 2026-12-07): its words
+  // change, the phone layout does not.
+  eyebrow = "BRINGING FOR SURE",
+  countWord = "pinned",
+  emptyTitle = "Pick your must-haves",
+  blurb = "Every piece you pin gets a day of its own. The rest of the suitcase is built around them.",
 }) {
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("All");
@@ -102,12 +108,12 @@ export default function MustIncludePicker({
       <div style={sheet} onClick={e => e.stopPropagation()}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 10 }}>
           <div>
-            <div style={{ fontSize: 9, letterSpacing: "0.18em", color: PALETTE.muted }}>BRINGING FOR SURE</div>
+            <div style={{ fontSize: 9, letterSpacing: "0.18em", color: PALETTE.muted }}>{eyebrow}</div>
             <div style={{ fontSize: 16, fontFamily: "serif", color: PALETTE.ink }}>
-              {selected.size ? `${selected.size} piece${selected.size === 1 ? "" : "s"} pinned` : "Pick your must-haves"}
+              {selected.size ? `${selected.size} piece${selected.size === 1 ? "" : "s"} ${countWord}` : emptyTitle}
             </div>
             <div style={{ fontSize: 11, color: PALETTE.muted, marginTop: 2, lineHeight: 1.5 }}>
-              Every piece you pin gets a day of its own. The rest of the suitcase is built around them.
+              {blurb}
             </div>
           </div>
           <button onClick={onClose} style={closeBtn}>×</button>
@@ -200,7 +206,7 @@ export default function MustIncludePicker({
         )}
 
         <button onClick={onClose} style={doneBtn}>
-          {selected.size ? `Done · ${selected.size} pinned` : "Done"}
+          {selected.size ? `Done · ${selected.size} ${countWord}` : "Done"}
         </button>
       </div>
     </div>
