@@ -123,3 +123,18 @@ test("mostWornByRoom caps each room at n and fills a thin closet from one group"
   const [work] = mostWornByRoom(items, 3);
   assert.deepEqual(work.items.map(x => x.item.id), ["t0", "t1", "t2"]);
 });
+
+// ── One wear count everywhere (owner, 2026-12-07: "why are there different
+// numbers for the cost per wear in different places?"). Home averaged over
+// the wear RECORD; the Edit screen divided by the stored wear_count column,
+// which had drifted on 213 of 451 priced pieces. A wear count she reads comes
+// from deriveWearStats, never from the column.
+import { readFileSync as readSrc } from "node:fs";
+test("cost per wear and wear counts read the wear record, not the stored column", () => {
+  const edit = readSrc(new URL("../src/components/EditItemView.jsx", import.meta.url), "utf8");
+  assert.ok(!/item\.wear_count/.test(edit), "EditItemView reads item.wear_count");
+  assert.ok(/wearStats\[item\.id\]/.test(edit), "EditItemView does not read the derived wear stats");
+  const app = readSrc(new URL("../src/App.jsx", import.meta.url), "utf8");
+  assert.ok(/wearStats=\{wearData\.stats\}/.test(app), "App does not hand the Edit screen the wear stats");
+  assert.ok(/<ShoppingView[^>]*wardrobe=\{wardrobeWithWear\}/.test(app), "Shopping reads a wardrobe without the wear record");
+});

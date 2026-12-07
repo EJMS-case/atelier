@@ -38,7 +38,7 @@ When an item closes, delete it here and record it in CHANGELOG. When something n
 
 ## 3. Watch on your phone (confirms recent fixes, nothing to build)
 
-- **12-07:** Home › **★ To bring next time** (also at the bottom of the ▼ closet menu) shows your Arizona list. **+ Pick from NYC** opens NYC in Select: tap pieces, then **★ Bring to Arizona next time**. ☆ on the list takes a piece off. It works with no trip on.
+- **12-07:** Home › **★ To bring next time** (also at the bottom of the ▼ closet menu) shows your Arizona list. **+ Add pieces** opens a pick sheet: search, tap pieces, Done. ☆ on the list takes a piece off. It works with no trip on. Cost per wear on a piece's Edit screen now uses the same wear count as Home. The header shows "Style Me" and "NYC" in full on the phone.
 - **11-25:** ▼ › NYC: the banner shows **★ Pick pieces to bring to Arizona**. Tap it, tap pieces, then tap **★ Bring to Arizona next time** (now first on the bar).
 - **11-23 (later):** the Formality dropdown shows your words (2 lounge: sweat sets, leggings, sports bras · travel … 7 cocktail). ▼ › NYC › Select › pick pieces › **★ Bring to Arizona next time**; they lead the next Arizona trip's "Bringing for sure". The Packing tab no longer has a ☆. Travel Day drafts should lean on lounge sets.
 - **11-23:** in the closet, ▼ › NYC shows NYC with a banner, and ← Trip closet goes back. Style Me still offers only Arizona plus what you packed. Select › Move to Arizona files a piece where it is now. The Arizona Winona shows the same photo as the NYC one.

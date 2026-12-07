@@ -75,7 +75,7 @@ import { tagsFor } from "./lib/multitag.js";
 import { fetchPlansBetween } from "./features/planner/plannerApi.js";
 import { dueToStart } from "./features/planner/tripStatus.js";
 import { browsedClosetId, closetGridPool, moveTargets } from "./features/closet/browseCloset.js";
-import { bringNextKey, starredFor, setStars, loadBringNext, saveBringNext, starTargets, bringLists } from "./features/planner/bringNext.js";
+import { starredFor, setStars, loadBringNext, saveBringNext, starTargets, bringLists } from "./features/planner/bringNext.js";
 import { lookEcho, echoLine } from "./features/stylist/lookEcho.js";
 
 // Rename any pre-namespace localStorage keys from older app builds. Runs once
@@ -580,23 +580,6 @@ export default function App() {
     const allStarred = selectedIds.every(id => starredHere.has(id));
     updateStars(starKey, selectedIds, !allStarred);
   }, [starKey, selectedIds, starredHere, updateStars]);
-  // The list's "+ Pick from …": which closet she would pick a place's pieces
-  // from, and the tap that opens it in Select mode with that place chosen.
-  // On a trip only the trip's place, picked from the closet she left. Between
-  // trips, a closet's pieces come from the closet she is in — or, standing in
-  // that closet already, from the first other one (a visible switch: the
-  // button names it).
-  const starPickSource = useCallback((key) => {
-    if (activeTrip) {
-      const tripKey = bringNextKey({ destClosetId: activeTrip.destination_closet_id || null, destination: activeTrip.destination_city || activeTrip.destination });
-      if (key !== tripKey) return null;
-      return closets.find(c => c.id !== activeTrip.destination_closet_id) || null;
-    }
-    if (!key.startsWith("closet:")) return null;
-    const target = key.slice("closet:".length);
-    if (activeCloset.id !== target) return activeCloset;
-    return closets.find(c => c.id === DEFAULT_CLOSET_ID && c.id !== target) || closets.find(c => c.id !== target) || null;
-  }, [activeTrip, closets, activeCloset]);
   // Home's row under "To bring next time": what is on each list, or how to
   // start one.
   const bringNextSub = useMemo(() => {
@@ -607,17 +590,11 @@ export default function App() {
     const place = lists[0]?.name;
     return place ? `Star pieces you want to take to ${place} next time.` : "";
   }, [bringNextMap, closets, wardrobe]);
-  const pickStarsFor = useCallback((key) => {
-    const source = starPickSource(key);
-    if (!source) return;
-    if (activeTrip) browseCloset(source.id);
-    else if (source.id !== activeCloset.id) switchCloset(source.id);
-    setView("closet");
-    setSelectedIds([]);
-    setSelectMode(true);
-    setStarTargetKey(key);
-  }, [starPickSource, activeTrip, activeCloset.id, browseCloset, switchCloset]);
   const availableWithWear = useMemo(() => applyWearStats(available, wearData.stats || {}), [available, wearData.stats]);
+  // The same overlay on everything she owns: a wear count she reads anywhere
+  // (the wish read's "worn 14 times") comes from the wear record, never the
+  // stored wear_count column, which drifted from it.
+  const wardrobeWithWear = useMemo(() => applyWearStats(wardrobe, wearData.stats || {}), [wardrobe, wearData.stats]);
 
   // ── MISC — the holding room ────────────────────────────────────────────────
   // Neither `wardrobe` nor `available` ever contains a Misc piece. This memo is
@@ -2062,7 +2039,7 @@ export default function App() {
           <nav style={s.nav}>
             {/* No Home or Closet chip: ATELIER is home and the closet chip
                 opens the grid, so the row holds only the destinations. */}
-            {[["style","Style Me"],["planner","Planner"],["favorites","Saved"]].map(([v,label]) => (
+            {[["style","Style Me"],["planner","Planner"],["favorites","Saved"]].map(([v,label], i) => (
               <button key={v} onClick={() => {
                 setView(v);
                 // Clicking the Style Me nav always opens the generator
@@ -2070,7 +2047,7 @@ export default function App() {
                 // dead-end landing on the Style view with no panel open.
                 if (v === "style") setStylePanelOpen(true);
               }}
-                style={{...s.navBtn, ...(view===v ? s.navActive : {})}}>
+                style={{...s.navBtn, ...(i === 0 ? s.navFirst : {}), ...(view===v ? s.navActive : {})}}>
                 {label}
                 {v === "style" && styling && (
                   <span
@@ -2408,9 +2385,11 @@ export default function App() {
               {/* Formality across the selection — the Edit screen's scale, one
                   PATCH. Hidden in the holding room (a Misc piece is never styled). */}
               {!isMiscView && (
-                <div style={{ display:"flex", gap:6, alignItems:"center", flex:"1 1 100%" }}>
+                // width 0 + minWidth 0: a <select> otherwise sizes to its
+                // longest option and pushed "File" off a 390px screen.
+                <div style={{ display:"flex", gap:6, alignItems:"center", flex:"1 1 100%", minWidth:0 }}>
                   <select aria-label="Formality for the selected pieces"
-                    style={{...s.select, flex:1, minWidth:0, fontSize:12, padding:"8px 10px"}}
+                    style={{...s.select, flex:1, width:0, minWidth:0, fontSize:12, padding:"8px 10px"}}
                     value={bulkFormality}
                     onChange={e => setBulkFormality(e.target.value)}>
                     <option value="">Formality for the selection…</option>
@@ -2481,6 +2460,7 @@ export default function App() {
           onSaveSetMeta={updateSetMeta}
           logs={wearData.logs}
           plans={wearData.plans}
+          wearStats={wearData.stats}
           rmbgKey={rmbgKey}
           onSave={async (fields) => {
             const result = await updateItem(editItem.id, fields);
@@ -3004,7 +2984,7 @@ export default function App() {
 
       {/* ── SHOPPING ── */}
       {view === "shop" && (
-        <ShoppingView items={available} wardrobe={wardrobe} logs={wearData.logs || []} apiKey={apiKey} onBack={() => setView("home")}
+        <ShoppingView items={available} wardrobe={wardrobeWithWear} logs={wearData.logs || []} apiKey={apiKey} onBack={() => setView("home")}
           pendingWish={pendingWish} onPendingWishConsumed={() => setPendingWish(null)}
           onAddWishToCloset={(w) => {
             setAddSeed({ wishId: w.id, name: w.text, brand: w.brand, price: w.price, category: w.category, image: w.image });
@@ -3058,9 +3038,7 @@ export default function App() {
           closets={closets}
           wardrobe={wardrobe}
           defaultClosetId={DEFAULT_CLOSET_ID}
-          pickFrom={starPickSource}
-          onUnstar={(key, ids) => updateStars(key, ids, false)}
-          onPick={pickStarsFor}
+          onStar={updateStars}
           onBack={() => setView("home")}/>
       )}
 
