@@ -2,6 +2,22 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — ★ Bring next time: star between trips, and a list you can see — 2026-12-07
+
+### Why
+
+Owner: *"Where do I see / add to the list of things I want to bring to Arizona?"* The ★ only worked during a trip, while you browsed the closet you left. The list only showed up inside the next trip's "Bringing for sure" sheet. Checked live: no trip is active, and the `bring_next` settings row is empty. So between trips there was nowhere to add a piece, and nowhere to see the list.
+
+### Added
+
+- **Star between trips.** In the closet's Select mode, **★ Bring to Arizona next time** now works with no trip on. It stars for every closet except the one you're in, and gives you a place picker when there's more than one. Stars are saved under the same key a trip uses (`closet:<id>`), so they land on the same list either way. On a trip the button keeps its old place: primary and first, while you browse the closet you left.
+- **To bring next time** (`features/planner/BringNextView.jsx`, a lazy view). One section per place: the starred pieces from their thumbs, which closet each is in, a ☆ to take one off, and **+ Pick from NYC**, which opens that closet in Select with the ★ aimed at the place. A starred piece that no longer resolves in the wardrobe is shown as a count with a button you tap yourself; nothing is cleared for you. You open it from a Home row, which shows each list's count, and from the bottom of the ▼ closet menu.
+- Pure helpers in `bringNext.js`: `starTargets`, `bringLists` and `placeNameForKey`. Tests are in `bring-next.test.mjs`, and the render walk has a new step that opens the list from Home, picks a piece from NYC, finds it on the list, then ☆ takes it off.
+
+### Downstream
+
+Efficiency: one small `user_settings` read at mount (it used to happen on the first select), and the list screen is code-split. Speed: nothing on a styling path. Effectiveness and education: the list is what the next Arizona trip's "Bringing for sure" sheet leads with, through the same key. A ★ still pins nothing until you pin it there.
+
 ## [Unreleased] — ★ Bring to Arizona, from the banner — 2026-11-25
 
 ### Why

@@ -542,6 +542,35 @@ await check("Home → Style Profile", homeTool("✦ Style Profile"));
 await check("Home → Style Intelligence", homeTool("✦ Style Intelligence"));
 await check("Home → Color Advisor", homeTool("✦ Color Advisor"));
 await check("Home → Visual AI", homeTool("✦ Visual AI"));
+// The ★ list, between trips (owner, 2026-12-07: "Where do I see / add to the
+// list of things I want to bring to Arizona?"). Home's row opens it; "+ Pick
+// from NYC" opens the NYC grid in Select with the Arizona ★ on the bar; the
+// starred piece is on the list with a ☆ that takes it off.
+await check("Home → To bring next time: pick from NYC, star, see it, take it off", async () => {
+  await homeTool("★ To bring next time")();
+  await page.waitForTimeout(400);
+  let text = await page.evaluate(() => document.body.innerText);
+  if (!/★ Arizona/.test(text)) throw new Error("the Arizona list did not render");
+  await clickText("button", "+ Pick from NYC");
+  await page.waitForTimeout(500);
+  const picked = await page.evaluate(() => { const c = document.querySelector('[role="button"][aria-pressed][aria-label^="Select "]'); c?.click(); return c?.getAttribute("aria-label")?.replace(/^Select /, "") || ""; });
+  if (!picked) throw new Error("no selectable card in the NYC grid");
+  await page.waitForTimeout(200);
+  await clickText("button", "★ Bring to Arizona next time");
+  await page.waitForTimeout(400);
+  await clickText("button", "✕ Cancel select");
+  await page.waitForTimeout(200);
+  await page.evaluate(() => document.querySelector('button[aria-label="Switch closet"]')?.click());
+  await page.waitForTimeout(300);
+  await clickText('[role="listbox"] button', "★ To bring next time");
+  await page.waitForTimeout(500);
+  text = await page.evaluate(() => document.body.innerText);
+  if (!/1 piece/.test(text) || !text.includes(picked)) throw new Error(`the starred piece (${picked}) is not on the list`);
+  await page.evaluate(() => document.querySelector('button[aria-label^="Take "][aria-label$="off the Arizona list"]')?.click());
+  await page.waitForTimeout(300);
+  text = await page.evaluate(() => document.body.innerText);
+  if (!/Nothing starred yet/.test(text)) throw new Error("☆ did not take the piece off the list");
+});
 await check("Home → Wish List", homeTool("◇ Wish List"));
 await check("Shopping → an entry she writes lands on her list", async () => {
   // The list she writes herself is the screen's centre (owner, 2026-09-17);

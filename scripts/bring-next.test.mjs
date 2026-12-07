@@ -4,7 +4,7 @@
 // Run: npm run test:bring-next
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bringNextKey, cleanStars, starredFor, setStars } from "../src/features/planner/bringNext.js";
+import { bringNextKey, cleanStars, starredFor, setStars, starTargets, bringLists, placeNameForKey } from "../src/features/planner/bringNext.js";
 
 const AZ = "c0000000-0000-4000-8000-000000000002";
 
@@ -41,4 +41,44 @@ test("a stored map is cleaned on read", () => {
   assert.deepEqual(cleanStars({ a: ["x", "x", "", null], b: [], c: "nope" }), { a: ["x"] });
   assert.deepEqual(cleanStars(null), {});
   assert.deepEqual(cleanStars([1, 2]), {});
+});
+
+// ── Star any time + the list (owner, 2026-12-07: "Where do I see / add to
+// the list of things I want to bring to Arizona?") ────────────────────────
+const NYC = "c0000000-0000-4000-8000-000000000001";
+const CLOSETS = [{ id: NYC, name: "NYC" }, { id: AZ, name: "Arizona" }];
+
+test("between trips, the Select bar stars for every closet but the one she is in", () => {
+  assert.deepEqual(starTargets({ closets: CLOSETS, activeClosetId: NYC }), [{ key: `closet:${AZ}`, name: "Arizona" }]);
+  assert.deepEqual(starTargets({ closets: CLOSETS, activeClosetId: AZ }), [{ key: `closet:${NYC}`, name: "NYC" }]);
+});
+
+test("on a trip, it stars for the trip only while browsing the closet she left", () => {
+  const trip = { destination_closet_id: AZ, destination: "Arizona" };
+  assert.deepEqual(starTargets({ closets: CLOSETS, activeTrip: trip, browsedId: NYC, tripPlaceName: "Arizona" }), [{ key: `closet:${AZ}`, name: "Arizona" }]);
+  assert.deepEqual(starTargets({ closets: CLOSETS, activeTrip: trip, browsedId: null }), []);
+  // A star made between trips and one made on the trip land on the same list.
+  assert.equal(starTargets({ closets: CLOSETS, activeClosetId: NYC })[0].key, bringNextKey({ destClosetId: AZ, destination: "Phoenix" }));
+});
+
+test("the list resolves against the wardrobe and reports, never drops, a gone piece", () => {
+  const wardrobe = [{ id: "a", name: "Navy blazer", closet_id: NYC }, { id: "b", name: "Loafers" }];
+  const map = { [`closet:${AZ}`]: ["a", "gone"], "place:las vegas": ["b"] };
+  const lists = bringLists({ map, closets: CLOSETS, wardrobe, defaultClosetId: NYC });
+  assert.deepEqual(lists.map(l => l.name), ["Arizona", "Las Vegas"]);
+  assert.deepEqual(lists[0].pieces.map(p => p.id), ["a"]);
+  assert.deepEqual(lists[0].missingIds, ["gone"]);
+  assert.deepEqual(lists[1].pieces.map(p => p.id), ["b"]);
+});
+
+test("an empty list still shows the place she travels to; home shows only once starred", () => {
+  const lists = bringLists({ map: {}, closets: CLOSETS, wardrobe: [], defaultClosetId: NYC });
+  assert.deepEqual(lists.map(l => [l.name, l.pieces.length]), [["Arizona", 0]]);
+  const back = bringLists({ map: { [`closet:${NYC}`]: ["x"] }, closets: CLOSETS, wardrobe: [{ id: "x" }], defaultClosetId: NYC });
+  assert.deepEqual(back.map(l => l.name), ["NYC", "Arizona"]);
+});
+
+test("a place key reads as she would name it", () => {
+  assert.equal(placeNameForKey("place:las vegas", CLOSETS), "Las Vegas");
+  assert.equal(placeNameForKey(`closet:${AZ}`, CLOSETS), "Arizona");
 });

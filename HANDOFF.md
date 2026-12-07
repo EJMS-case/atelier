@@ -10,6 +10,10 @@ it through.
 
 ## Session log
 
+### 2026-12-07 · ★ between trips, and the "To bring next time" list
+
+**Owner** asked where she adds to and sees her Arizona list. The ★ was trip-only, and the list could only be seen in the next trip's pin sheet. Now Select stars for another closet any time, and **To bring next time** (Home row, ▼ menu) shows each place's list with ☆ to remove and **+ Pick from NYC** (CHANGELOG).
+
 ### 2026-11-25 · ★ from the NYC banner
 
 **Owner** couldn't find the ★ (it was the last button on the Select bar). The browsing banner now opens Select with **★ Pick pieces to bring to Arizona**, and the ★ leads the bar (CHANGELOG).
