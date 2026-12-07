@@ -2,6 +2,22 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Stockings are captioned by colour and print — 2026-12-07
+
+### Why
+
+Owner, on a pick sheet full of "Sheer · Sheer · Sheer": *"Rather than it saying 'sheer' or 'semi sheer' in the small text under the stockings, can you have it say the color and print? I'd like this change throughout the app — style me, builder, etc."* Eight pairs of the same name ("Play Sheer stockings") told apart only by the photo.
+
+### Changed
+
+- One reader, `pieceSubLabel` in `utils/item-helpers.js`, plus `pieceCaption` and `pieceKindLine` built on it. A pair of stockings (`isHosieryItem`) reads as its colour and, when it has one, its print: "Burgundy", "Black · Floral", "Black · Polka Dot", "Black · Fishnet". With no colour it falls back to the subcategory, and every other piece keeps its subcategory. Live: all 19 pairs have a colour, and four have a print.
+- Used everywhere a piece carries a small line: the closet grid and its Select cards, the trip and ★ pick sheets, the planner's piece picker, the builder's picker labels, the piece detail sheet, Sets, Color Advisor, Style Profile's readiness list, and the trip's packing rows. Cards that also print a separate colour line skip it for stockings, so the colour doesn't show twice.
+- `bring-next.test.mjs` checks the captions and fails a caption that reads `subcategory || category` or `category · subcategory` directly.
+
+### Downstream
+
+Display only: no prompt, sampler or AI read changes; the stylist still reads opacity from the subcategory. No new reads.
+
 ## [Unreleased] — One cost per wear; the ★ list picks on the phone; the header fits a phone — 2026-12-07
 
 ### Why

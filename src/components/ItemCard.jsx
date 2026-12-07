@@ -3,7 +3,7 @@ import { s } from "../ui/styles.js";
 import { icons, Icon, HeartIcon } from "../ui/icons.jsx";
 import SetPanel from "./SetPanel.jsx";
 import Thumb from "./Thumb.jsx";
-import { pieceLine } from "../utils/item-helpers.js";
+import { pieceLine, pieceKindLine, isHosieryItem } from "../utils/item-helpers.js";
 
 // memo'd so the 400-item grid doesn't re-render every card on unrelated App
 // state changes (sync-status flash, search typing). onEdit/onToggleFav
@@ -46,11 +46,12 @@ function ItemCard({ item, wardrobe, onDelete, onEdit, isFavorited, isPacked, onT
       {showSet && <SetPanel item={item} wardrobe={wardrobe} onClose={() => setShowSet(false)}/>}
       <div style={s.cardBody}>
         <div style={s.cardCat}>
-          {item.category}{item.subcategory ? ` · ${item.subcategory}` : ""}
+          {pieceKindLine(item)}
         </div>
         <div style={s.cardName}>{item.name}</div>
         {item.brand && <div style={{...s.cardColor,fontStyle:"italic"}}>{item.brand}</div>}
-        {item.color && <div style={s.cardColor}>{item.color}</div>}
+        {/* Stockings carry their colour on the line above (pieceSubLabel). */}
+        {item.color && !isHosieryItem(item) && <div style={s.cardColor}>{item.color}</div>}
         {line && (
           <>
             <div style={clampNotes && !notesOpen ? { ...s.cardNotes, ...s.cardNotesClamp } : s.cardNotes}>

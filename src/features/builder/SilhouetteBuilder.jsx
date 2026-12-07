@@ -14,7 +14,7 @@ import { sendBuilderMessage, rememberChat } from "./builderChat.js";
 import { sb } from "../../lib/supabase.js";
 import MarkdownLite from "../../components/MarkdownLite.jsx";
 import { OCCASIONS, WEATHER_SHORTS, getL3Options, getSubcatL2, subcatMatches } from "../../constants/taxonomy.js";
-import { slotForItem, itemIdIndex, resolveItemIds, shelfSortComparator } from "../../utils/item-helpers.js";
+import { slotForItem, itemIdIndex, resolveItemIds, shelfSortComparator, isHosieryItem, pieceSubLabel } from "../../utils/item-helpers.js";
 import { RUN_KEYS, startRun, useRun } from "../../lib/backgroundRun.js";
 import { nyToday } from "../../lib/time.js";
 import { asArray, tagsFor } from "../../lib/multitag.js";
@@ -193,7 +193,9 @@ function pickerLabel(item) {
     return name.replace(new RegExp(`\\s*\\|\\s*${escaped}\\s*$`, "i"), "");
   };
   const cleanName = stripTrailingColor(item.name, item.color);
-  const parts = [item.brand, item.color, cleanName].filter(Boolean).map(s => String(s).trim()).filter(Boolean);
+  // Stockings read by colour and print (pieceSubLabel), like every caption.
+  const colorPart = isHosieryItem(item) ? pieceSubLabel(item).replace(/ · /g, " ") : item.color;
+  const parts = [item.brand, colorPart, cleanName].filter(Boolean).map(s => String(s).trim()).filter(Boolean);
   return parts.join(" ").toLowerCase();
 }
 

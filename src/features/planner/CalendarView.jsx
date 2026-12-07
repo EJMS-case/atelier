@@ -25,7 +25,7 @@ import { bringNextKey, starredFor, loadBringNext } from "./bringNext.js";
 import { displacedLogRows } from "./displaced.js";
 import { RUN_KEYS, startRun, useRun } from "../../lib/backgroundRun.js";
 import { PALETTE_STRONG } from "../../constants/palette.js";
-import { resolveItemIds } from "../../utils/item-helpers.js";
+import { resolveItemIds, pieceCaption } from "../../utils/item-helpers.js";
 import { restoreScroll } from "../../utils/restoreScroll.js";
 import { poolIncluding } from "../closet/useVisibleWardrobe.js";
 import { logAiError } from "../../lib/ai/logError.js";
@@ -2427,7 +2427,7 @@ function SwapPicker({ target, items, preferItemIds, currentDayItems, weather, oc
                   {it.image && <TrimmedImage item={it} alt={it.name} style={{ width: "100%", height: "100%", objectFit: "contain" }}/>}
                 </div>
                 <div style={{ fontSize: 10, color: PALETTE.ink, fontWeight: 500, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{it.name}</div>
-                <div style={{ fontSize: 9, color: PALETTE.muted, marginTop: 1 }}>{it.subcategory || it.category}</div>
+                <div style={{ fontSize: 9, color: PALETTE.muted, marginTop: 1 }}>{pieceCaption(it)}</div>
               </button>
             ))}
           </div>

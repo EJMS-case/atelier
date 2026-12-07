@@ -16,7 +16,7 @@
 import { useMemo, useRef, useState } from "react";
 import TrimmedImage from "../../components/TrimmedImage.jsx";
 import { PALETTE_STRONG as PALETTE } from "../../constants/palette.js";
-import { filterByWeather } from "../../utils/item-helpers.js";
+import { filterByWeather, pieceCaption } from "../../utils/item-helpers.js";
 // Categories list in closet order (taxonomy's one order); anything unexpected
 // falls to the end rather than disappearing.
 import { categoryRank as catRank } from "../../constants/taxonomy.js";
@@ -187,7 +187,7 @@ export default function MustIncludePicker({
                     {on && <div style={tick}>✓</div>}
                   </div>
                   <div style={cardName}>{it.name}</div>
-                  <div style={cardSub}>{it.subcategory || it.category}</div>
+                  <div style={cardSub}>{pieceCaption(it)}</div>
                   {preferItemIds?.has(it.id) && (
                     <div style={{ ...badge, color: PALETTE.soft }}>
                       {destClosetName ? `In ${destClosetName}` : "At destination"}

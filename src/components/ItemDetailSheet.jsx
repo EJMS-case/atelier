@@ -1,7 +1,7 @@
 // Shared bottom-sheet shown when a garment is tapped inside an outfit collage.
 // Used by both LookCard (generated looks) and SavedLookCard (saved / worn /
 // favorited outfits) so tapping a piece behaves identically everywhere.
-import { pieceLine } from "../utils/item-helpers.js";
+import { pieceLine, pieceKindLine, isHosieryItem } from "../utils/item-helpers.js";
 import Thumb from "./Thumb.jsx";
 
 export default function ItemDetailSheet({ item, onClose, onEditItem, onStyleItem }) {
@@ -19,8 +19,9 @@ export default function ItemDetailSheet({ item, onClose, onEditItem, onStyleItem
             <div style={{ fontFamily: "'DM Serif Display',Georgia,serif", fontSize: 16, marginBottom: 4, color: "var(--color-ink)" }}>{item.name}</div>
             {item.brand && <div style={{ fontSize: 12, color: "var(--color-text-muted)", marginBottom: 2 }}>{item.brand}</div>}
             <div style={{ fontSize: 11, color: "var(--color-text-muted)" }}>
-              {[item.category, item.subcategory].filter(Boolean).join(" › ")}
-              {item.color && <span> · {item.color}</span>}
+              {pieceKindLine(item, " › ")}
+              {/* A pair of stockings' line already IS its colour (pieceSubLabel). */}
+              {item.color && !isHosieryItem(item) && <span> · {item.color}</span>}
             </div>
             {item.material && <div style={{ fontSize: 11, color: "var(--color-text-muted)", marginTop: 2 }}>{item.material}</div>}
             {pieceLine(item) && <div style={{ fontSize: 12, color: "var(--color-text)", marginTop: 6, fontStyle: "italic" }}>{pieceLine(item)}</div>}

@@ -3,6 +3,7 @@ import { s, ss } from "../ui/styles.js";
 import { SET_TAGS } from "../constants/taxonomy.js";
 import Thumb from "./Thumb.jsx";
 import ClearableInput from "./ClearableInput.jsx";
+import { pieceKindLine } from "../utils/item-helpers.js";
 
 export default function SetEditModal({ setId, meta, groupItems, wardrobe, onSave, onDelete, onClose, onEditItem, onAddItem }) {
   const [name, setName] = useState(meta.name || "");
@@ -87,7 +88,7 @@ export default function SetEditModal({ setId, meta, groupItems, wardrobe, onSave
                     : <div style={{...ss.modalItemThumb, background:"var(--color-surface-3)", display:"flex", alignItems:"center", justifyContent:"center", fontSize:14, color:"var(--color-border-muted)"}}>{(it.category || "?")[0]}</div>}
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13, color: "var(--color-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</div>
-                    <div style={{ fontSize: 10, color: "var(--color-text-muted)", letterSpacing: "0.06em" }}>{it.category}{it.subcategory ? ` · ${it.subcategory}` : ""}</div>
+                    <div style={{ fontSize: 10, color: "var(--color-text-muted)", letterSpacing: "0.06em" }}>{pieceKindLine(it)}</div>
                   </div>
                   <span style={{ fontSize: 11, color: "var(--color-border-muted)" }}>→</span>
                 </div>
@@ -128,7 +129,7 @@ export default function SetEditModal({ setId, meta, groupItems, wardrobe, onSave
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: 12, color: "var(--color-ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{it.name}</div>
                         <div style={{ fontSize: 9, color: "var(--color-text-muted)", letterSpacing: "0.06em" }}>
-                          {it.category}{it.subcategory ? ` · ${it.subcategory}` : ""}
+                          {pieceKindLine(it)}
                           {inOtherSet && <span style={{ color: "#B8860B", marginLeft: 6 }}>· in another set</span>}
                         </div>
                       </div>
