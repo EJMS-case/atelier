@@ -9,7 +9,7 @@ import { stripBackground } from "../lib/bgRemoval.js";
 import { imageToBase64, trimTransparentBorders, compressImage, PHOTO_MAX_DIM } from "../utils/images.js";
 import ItemWearHistory from "./ItemWearHistory.jsx";
 
-export default function EditItemView({ item, wardrobe, closets, onSave, onDelete, onBack, setsMeta: setsMetaProp, rmbgKey, onStyleAround, onSaveSetMeta, logs, plans, onOpenDay, onOpenLook }) {
+export default function EditItemView({ item, wardrobe, closets, onSave, onDelete, onBack, setsMeta: setsMetaProp, rmbgKey, onStyleAround, onSaveSetMeta, logs, plans, wearStats = null, onOpenDay, onOpenLook }) {
   const [form, setForm] = useState({
     name: item.name, category: item.category, subcategory: item.subcategory || "",
     brand: item.brand || "", color: capitalizeWords(item.color || ""), notes: item.notes || "",
@@ -279,11 +279,21 @@ export default function EditItemView({ item, wardrobe, closets, onSave, onDelete
             placeholder="e.g. 450"
             value={form.price_paid ?? ""}
             onChange={e => setForm(f => ({...f, price_paid: e.target.value === "" ? null : Number(e.target.value)}))}/>
-          {item.wear_count > 0 && costPerWear(item) !== null && (
-            <div style={{fontSize:11, color:"var(--color-text)", marginTop:4}}>
-              Cost-per-wear so far: <strong>${costPerWear(item).toFixed(2)}</strong> · {item.wear_count} wears
-            </div>
-          )}
+          {/* Cost per wear reads the wear RECORD (planner + worn logs,
+              deriveWearStats) — the same count Home's average uses — not the
+              stored wear_count column, which drifted (213 of 451 priced
+              pieces disagreed, 2026-12-07). The price is the one in the
+              field, so the number follows what she types. */}
+          {(() => {
+            if (!wearStats) return null; // the record is still loading
+            const wears = wearStats[item.id]?.wears || 0;
+            const cpw = costPerWear({ price_paid: form.price_paid, wear_count: wears });
+            return cpw !== null && (
+              <div style={{fontSize:11, color:"var(--color-text)", marginTop:4}}>
+                Cost-per-wear so far: <strong>${cpw.toFixed(2)}</strong> · {wears} {wears === 1 ? "wear" : "wears"}
+              </div>
+            );
+          })()}
         </div>
         </>)}
         <div>

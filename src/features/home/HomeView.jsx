@@ -347,7 +347,7 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
           <div style={sectionHeader}>COST PER WEAR</div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <div style={{ fontSize: 22, fontFamily: "serif", color: PALETTE.ink }}>${avgCpw.toFixed(2)}</div>
-            <div style={{ fontSize: 10, color: PALETTE.muted, textAlign: "right" }}>average across<br/>{itemsWithPrice.length} priced piece{itemsWithPrice.length === 1 ? "" : "s"}</div>
+            <div style={{ fontSize: 10, color: PALETTE.muted, textAlign: "right" }}>average across the<br/>{cpwValues.length} priced piece{cpwValues.length === 1 ? "" : "s"} you've worn</div>
           </div>
           <div style={{ fontSize: 10, color: PALETTE.muted, marginTop: 6 }}>
             Add a purchase price in Edit Item to track more pieces here.

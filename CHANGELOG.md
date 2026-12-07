@@ -2,6 +2,23 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — One cost per wear; the ★ list picks on the phone; the header fits a phone — 2026-12-07
+
+### Why
+
+Owner: *"It's not mobile friendly. Also why are there different numbers for the cost per wear in different places?"*
+
+### Fixed
+
+- **Cost per wear had two wear counts behind it.** Home's average read the wear record (`deriveWearStats`: planner days and worn logs). The Edit screen divided the price by the stored `wear_count` column, which only counts the old bump-on-log writes. Checked live: the two disagree on **213 of 451** priced pieces. Edit now reads the record (`wearStats` prop), using the price in the field so the number follows what you type. Shopping's wish read ("worn 14 times") reads it too (`wardrobeWithWear`). Home's label now says what it averages: the priced pieces you've worn, not every priced piece. `test:wear` fails a read of `item.wear_count` on Edit.
+- **The ★ list's "+ Add pieces" opens the phone pick sheet right on the list.** It's the trip planner's "Bringing for sure" sheet (`MustIncludePicker`, now with its own wording props), with sticky search and category chips and three columns. Before, it sent you to the closet grid in Select mode, with the filters above the fold and a four-row bar over the bottom third. The closet's Select-bar ★ is still there.
+- **The closet Select bar's formality picker no longer runs off a 390px screen.** A `<select>` sized itself to its longest option and pushed **File** out of view.
+- **The header:** `justify-content: flex-end` in an overflowing scroller hid "Style Me" off the left edge, where no scroll could reach it ("yle Me"). The nav now right-aligns with an auto margin, the spacing is a touch tighter, and the closet chip keeps room for "NYC".
+
+### Downstream
+
+No new reads or AI calls. The Edit screen and the wish read now use the same wear counts as Home, Most worn and Style Me. The stored `wear_count` column is no longer read by anything she sees.
+
 ## [Unreleased] — ★ Bring next time: star between trips, and a list you can see — 2026-12-07
 
 ### Why

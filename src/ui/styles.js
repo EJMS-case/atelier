@@ -11,16 +11,20 @@ export const s = {
   // (e.g. the nav row on narrow iPhones) leaving a gap to the right of the
   // dark band. The inner container scrolls horizontally if needed.
   header: { background:"var(--color-ink)", position:"sticky", top:0, zIndex:100, borderBottom:"1px solid var(--color-ink-2)", width:"100%" },
-  headerInner: { maxWidth:900, margin:"0 auto", padding:"0 16px", height:56, display:"flex", alignItems:"center", justifyContent:"space-between", gap:8 },
+  headerInner: { maxWidth:900, margin:"0 auto", padding:"0 16px", height:56, display:"flex", alignItems:"center", justifyContent:"space-between", gap:6 },
   brand: { display:"flex", alignItems:"center", gap:8, flexShrink:0 },
   brandMark: { color:"var(--color-accent)", fontSize:16 },
-  brandName: { color:"var(--color-surface)", fontSize:13, letterSpacing:"0.25em", fontFamily:"'DM Sans',sans-serif" },
+  brandName: { color:"var(--color-surface)", fontSize:13, letterSpacing:"0.2em", fontFamily:"'DM Sans',sans-serif" },
   savedPill: { background:"var(--color-success)", color:"#fff", borderRadius:10, padding:"2px 8px", fontSize:10, fontFamily:"sans-serif" },
   // Nav scrolls horizontally on narrow phones so the dark header band stays
-  // edge-to-edge even when there are more chips than fit. justify:flex-end
-  // keeps the icons right-aligned on wider screens.
-  nav: { display:"flex", gap:2, alignItems:"center", overflowX:"auto", flexWrap:"nowrap", flex:"1 1 auto", justifyContent:"flex-end", scrollbarWidth:"none", WebkitOverflowScrolling:"touch" },
-  navBtn: { background:"none", border:"none", color:"var(--color-text-muted)", fontSize:12, letterSpacing:"0.08em", padding:"6px 8px", cursor:"pointer", borderRadius:3, display:"flex", alignItems:"center", gap:4, whiteSpace:"nowrap", flexShrink:0 },
+  // edge-to-edge even when there are more chips than fit. Right-aligned by
+  // the first button's auto margin, NOT justify-content:flex-end: in an
+  // overflowing scroller flex-end pushes the first items off the LEFT edge,
+  // where no scroll reaches them — "Style Me" read as "yle Me" on a 390px
+  // phone (2026-12-07). An auto margin collapses to 0 when the row overflows.
+  nav: { display:"flex", gap:0, alignItems:"center", overflowX:"auto", flexWrap:"nowrap", flex:"1 1 auto", minWidth:0, justifyContent:"flex-start", scrollbarWidth:"none", WebkitOverflowScrolling:"touch" },
+  navFirst: { marginLeft:"auto" },
+  navBtn: { background:"none", border:"none", color:"var(--color-text-muted)", fontSize:12, letterSpacing:"0.04em", padding:"6px 6px", cursor:"pointer", borderRadius:3, display:"flex", alignItems:"center", gap:4, whiteSpace:"nowrap", flexShrink:0 },
   navActive: { color:"var(--color-surface)" },
   badge: { background:"var(--color-accent)", color:"var(--color-ink)", borderRadius:10, padding:"1px 6px", fontSize:10, fontFamily:"sans-serif" },
 
@@ -30,7 +34,7 @@ export const s = {
   // The chip is a wrapper holding two buttons: the closet NAME (opens the
   // grid) and the ▼ ARROW (opens the switcher). Both inherit the chip's type.
   closetChip: { display:"flex", alignItems:"stretch", background:"var(--color-ink-2)", border:"1px solid var(--color-border-muted)", color:"var(--color-surface)", borderRadius:12, fontSize:10, letterSpacing:"0.06em", flexShrink:1, minWidth:0, maxWidth:140 },
-  closetChipName: { background:"none", border:"none", color:"inherit", font:"inherit", letterSpacing:"inherit", padding:"3px 4px 3px 9px", cursor:"pointer", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", minWidth:0 },
+  closetChipName: { background:"none", border:"none", color:"inherit", font:"inherit", letterSpacing:"inherit", padding:"3px 4px 3px 8px", cursor:"pointer", overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", minWidth:36 },
   closetChipArrow: { background:"none", border:"none", borderLeft:"1px solid var(--color-border-muted)", color:"inherit", fontSize:7, padding:"0 8px 0 6px", cursor:"pointer", flexShrink:0, display:"flex", alignItems:"center" },
   closetMenu: { position:"absolute", top:"calc(100% + 6px)", left:0, background:"#fff", border:"1px solid var(--color-border)", borderRadius:8, boxShadow:"0 8px 24px rgba(0,0,0,0.18)", padding:4, minWidth:180, zIndex:120 },
   closetMenuItem: { display:"flex", flexDirection:"column", alignItems:"flex-start", gap:1, width:"100%", background:"none", border:"none", borderRadius:6, padding:"8px 10px", fontSize:12, color:"var(--color-ink)", cursor:"pointer", textAlign:"left" },
