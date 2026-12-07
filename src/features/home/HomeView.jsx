@@ -25,7 +25,7 @@ import Thumb from "../../components/Thumb.jsx";
 import { dueToStartLine } from "../planner/tripStatus.js";
 
 
-export default function HomeView({ items, wardrobe, activeCloset, favorites, apiKey, plans, wearStats, onRefreshWearData, onOpenPlanner, dueTrip, onOpenTrip, onOpenDay, onOpenStyle, onStyleRequest, onEditItem, onStyleItem, brandDiscovery, onOpenDiscovery, onOpenShop, onNavigate }) {
+export default function HomeView({ items, wardrobe, activeCloset, favorites, apiKey, plans, wearStats, onRefreshWearData, onOpenPlanner, dueTrip, onOpenTrip, onOpenDay, onOpenStyle, onStyleRequest, onEditItem, onStyleItem, brandDiscovery, onOpenDiscovery, onOpenShop, onOpenBringNext, bringNextSub, onNavigate }) {
   // Anchor to NYC time like the rest of the app — `toISOString()` is UTC
   // which flips the date forward in the evening for users west of UTC.
   const todayIso = nyToday();
@@ -396,6 +396,10 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
         <section style={{ ...sectionStyle, background: "#fff" }}>
           <div style={sectionHeader}>YOUR STYLIST'S FILE &amp; TOOLS</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {onOpenBringNext && (
+              <ToolRow onClick={onOpenBringNext} icon="★" title="To bring next time"
+                sub={bringNextSub || "Pieces you starred to take with you on your next trip."}/>
+            )}
             <ToolRow onClick={() => onNavigate("profile")} icon="✦" title="Style Profile"
               sub="Your stylist's read, how you wear things, what reads current, color pairings, About Me & measurements, and the AI Readiness audit."/>
             <ToolRow onClick={() => onNavigate("insights")} icon="✦" title="Style Intelligence" running={profileRun.status === "running"}

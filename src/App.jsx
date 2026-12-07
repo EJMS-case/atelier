@@ -67,6 +67,7 @@ const SilhouetteBuilder = lazy(() => import("./features/builder/SilhouetteBuilde
 const VisionPilotView   = lazy(() => import("./components/VisionPilotView.jsx"));
 const StyleProfileView  = lazy(() => import("./features/profile/StyleProfileView.jsx"));
 const BrandDiscoveryView = lazy(() => import("./features/discovery/BrandDiscoveryView.jsx"));
+const BringNextView     = lazy(() => import("./features/planner/BringNextView.jsx"));
 
 import { listInspirations, vibesFor } from "./features/inspiration/inspirationApi.js";
 import { unionTags, outfitsOf, planRowOver, newOutfitId, appendOutfit, sigOf, scheduleSlot, editedLookTags } from "./features/planner/outfits.js";
@@ -74,7 +75,7 @@ import { tagsFor } from "./lib/multitag.js";
 import { fetchPlansBetween } from "./features/planner/plannerApi.js";
 import { dueToStart } from "./features/planner/tripStatus.js";
 import { browsedClosetId, closetGridPool, moveTargets } from "./features/closet/browseCloset.js";
-import { bringNextKey, starredFor, setStars, loadBringNext, saveBringNext } from "./features/planner/bringNext.js";
+import { bringNextKey, starredFor, setStars, loadBringNext, saveBringNext, starTargets, bringLists } from "./features/planner/bringNext.js";
 import { lookEcho, echoLine } from "./features/stylist/lookEcho.js";
 
 // Rename any pre-namespace localStorage keys from older app builds. Runs once
@@ -541,30 +542,81 @@ export default function App() {
   );
   const closetGridCount = useMemo(() => countCloset(closetGrid), [closetGrid]);
 
-  // ★ Bring next time, from the Select bar while she looks through the closet
-  // she left (owner, 2026-11-23: "I want to bring more to Arizona to keep
-  // here next time I come"). Keyed like every trip to this place
+  // ★ Bring next time, from the Select bar (bringNext.js). On a trip: while
+  // she looks through the closet she left (owner, 2026-11-23: "I want to
+  // bring more to Arizona to keep here next time I come"). Between trips: for
+  // any closet but the one she is in (owner, 2026-12-07: "Where do I see /
+  // add to the list of things I want to bring to Arizona?" — with no trip on
+  // there was no ★ anywhere). Keyed like every trip to the place
   // (bringNextKey), so the next trip's "Bringing for sure" sheet leads with
-  // them. The small map loads the first time she selects while browsing.
+  // them, and the "To bring next time" list (view "bring") shows them.
+  // The map is one small settings row, read once at mount: Home's row and
+  // the list both show it.
   const [bringNextMap, setBringNextMap] = useState(null);
-  const starKey = browsedId
-    ? bringNextKey({ destClosetId: activeTrip?.destination_closet_id || null, destination: activeTrip?.destination_city || activeTrip?.destination })
-    : "";
-  const starredHere = useMemo(() => starredFor(bringNextMap || {}, starKey), [bringNextMap, starKey]);
+  useEffect(() => { loadBringNext().then(setBringNextMap).catch(() => setBringNextMap({})); }, []);
   const tripPlaceName = activeTrip
     ? (closets.find(c => c.id === activeTrip.destination_closet_id)?.name || activeTrip.destination || activeTrip.destination_city || "this trip")
     : "";
-  useEffect(() => {
-    if (!selectMode || !browseClosetId || bringNextMap) return;
-    loadBringNext().then(setBringNextMap).catch(() => setBringNextMap({}));
-  }, [selectMode, browseClosetId, bringNextMap]);
+  const starTargetList = useMemo(
+    () => starTargets({ closets, activeTrip, browsedId, activeClosetId: activeCloset.id, tripPlaceName }),
+    [closets, activeTrip, browsedId, activeCloset.id, tripPlaceName],
+  );
+  // Which place the bar stars for when there is more than one (a third
+  // closet); the list's "Pick pieces" sets it.
+  const [starTargetKey, setStarTargetKey] = useState("");
+  const starTarget = starTargetList.find(t => t.key === starTargetKey) || starTargetList[0] || null;
+  const starKey = starTarget?.key || "";
+  const starPlaceName = starTarget?.name || "";
+  const starredHere = useMemo(() => starredFor(bringNextMap || {}, starKey), [bringNextMap, starKey]);
+  const updateStars = useCallback((key, ids, on) => {
+    setBringNextMap(prev => {
+      const next = setStars(prev || {}, key, ids, on);
+      saveBringNext(next).catch(() => alert("⚠️ Couldn't save your ★ — check your connection and try again."));
+      return next;
+    });
+  }, []);
   const starSelected = useCallback(() => {
     if (!starKey || selectedIds.length === 0) return;
     const allStarred = selectedIds.every(id => starredHere.has(id));
-    const next = setStars(bringNextMap || {}, starKey, selectedIds, !allStarred);
-    setBringNextMap(next);
-    saveBringNext(next).catch(() => {});
-  }, [starKey, selectedIds, starredHere, bringNextMap]);
+    updateStars(starKey, selectedIds, !allStarred);
+  }, [starKey, selectedIds, starredHere, updateStars]);
+  // The list's "+ Pick from …": which closet she would pick a place's pieces
+  // from, and the tap that opens it in Select mode with that place chosen.
+  // On a trip only the trip's place, picked from the closet she left. Between
+  // trips, a closet's pieces come from the closet she is in — or, standing in
+  // that closet already, from the first other one (a visible switch: the
+  // button names it).
+  const starPickSource = useCallback((key) => {
+    if (activeTrip) {
+      const tripKey = bringNextKey({ destClosetId: activeTrip.destination_closet_id || null, destination: activeTrip.destination_city || activeTrip.destination });
+      if (key !== tripKey) return null;
+      return closets.find(c => c.id !== activeTrip.destination_closet_id) || null;
+    }
+    if (!key.startsWith("closet:")) return null;
+    const target = key.slice("closet:".length);
+    if (activeCloset.id !== target) return activeCloset;
+    return closets.find(c => c.id === DEFAULT_CLOSET_ID && c.id !== target) || closets.find(c => c.id !== target) || null;
+  }, [activeTrip, closets, activeCloset]);
+  // Home's row under "To bring next time": what is on each list, or how to
+  // start one.
+  const bringNextSub = useMemo(() => {
+    if (!bringNextMap) return "";
+    const lists = bringLists({ map: bringNextMap, closets, wardrobe, defaultClosetId: DEFAULT_CLOSET_ID });
+    const full = lists.filter(l => l.pieces.length > 0);
+    if (full.length) return full.map(l => `${l.name} · ${l.pieces.length} ${l.pieces.length === 1 ? "piece" : "pieces"}`).join("  ·  ");
+    const place = lists[0]?.name;
+    return place ? `Star pieces you want to take to ${place} next time.` : "";
+  }, [bringNextMap, closets, wardrobe]);
+  const pickStarsFor = useCallback((key) => {
+    const source = starPickSource(key);
+    if (!source) return;
+    if (activeTrip) browseCloset(source.id);
+    else if (source.id !== activeCloset.id) switchCloset(source.id);
+    setView("closet");
+    setSelectedIds([]);
+    setSelectMode(true);
+    setStarTargetKey(key);
+  }, [starPickSource, activeTrip, activeCloset.id, browseCloset, switchCloset]);
   const availableWithWear = useMemo(() => applyWearStats(available, wearData.stats || {}), [available, wearData.stats]);
 
   // ── MISC — the holding room ────────────────────────────────────────────────
@@ -1864,7 +1916,7 @@ export default function App() {
             : <div style={s.cardPlaceholder}>{item.category?.[0] || "?"}</div>}
           {isSelected && <div style={s.selectBadge}>✓</div>}
           {starKey && starredHere.has(item.id) && (
-            <div title={`Bringing to ${tripPlaceName} next time`} aria-label={`Starred for ${tripPlaceName}: ${item.name}`}
+            <div title={`Bringing to ${starPlaceName} next time`} aria-label={`Starred for ${starPlaceName}: ${item.name}`}
               style={{ position:"absolute", top:6, left:6, fontSize:15, lineHeight:1, color:"var(--color-accent)", textShadow:"0 0 3px #fff" }}>★</div>
           )}
         </div>
@@ -1994,6 +2046,15 @@ export default function App() {
                       </button>
                     );
                   })}
+                  {/* The ★ list (BringNextView) — reachable from the closet as
+                      well as Home: this is where she thinks about what to take. */}
+                  {closets.length > 1 && (
+                    <button style={{ ...s.closetMenuItem, borderTop:"1px solid var(--color-border)", borderRadius:0, marginTop:4 }}
+                      onClick={() => { setClosetMenuOpen(false); setView("bring"); }}>
+                      <span>★ To bring next time</span>
+                      <span style={s.closetMenuCity}>What you starred to take with you</span>
+                    </button>
+                  )}
                 </div>
               </>
             )}
@@ -2062,6 +2123,8 @@ export default function App() {
             brandDiscovery={brandDiscovery}
             onOpenDiscovery={() => setView("discovery")}
             onOpenShop={() => setView("shop")}
+            onOpenBringNext={closets.length > 1 ? () => setView("bring") : null}
+            bringNextSub={bringNextSub}
             onNavigate={setView}
             onEditItem={(item) => { setEditItem(item); setEditReturnView(viewRef.current); setView("edit"); }}
             onStyleItem={(item) => {
@@ -2294,18 +2357,32 @@ export default function App() {
               <span style={{ fontSize:12, color:"var(--color-text-2)", flexShrink:0 }}>
                 {selectedIds.length} selected
               </span>
-              {/* ★ Bring next time — only while looking through the closet
-                  she left; the next trip here leads its pin sheet with these.
-                  First in the bar while browsing: it is what she came for. */}
+              {/* ★ Bring next time (starTargets). Browsing the closet she
+                  left on a trip, it is what she came for: first and primary.
+                  Between trips it stars for another closet, as a quieter chip
+                  beside the bar's other tools — with a place picker when
+                  there is more than one closet to bring to. */}
               {starKey && !isMiscView && (() => {
                 const allStarred = selectedIds.length > 0 && selectedIds.every(id => starredHere.has(id));
+                const off = selectedIds.length === 0 || !bringNextMap;
+                const primary = !!browsedId;
                 return (
-                  <button
-                    style={{...s.btnPrimary, padding:"8px 14px", flex:"1 1 100%", opacity: selectedIds.length === 0 || !bringNextMap ? 0.5 : 1}}
-                    disabled={selectedIds.length === 0 || !bringNextMap}
-                    onClick={starSelected}>
-                    {allStarred ? `☆ Unstar for ${tripPlaceName}` : `★ Bring to ${tripPlaceName} next time`}
-                  </button>
+                  <>
+                    {starTargetList.length > 1 && (
+                      <select aria-label="Bring to" value={starKey} onChange={e => setStarTargetKey(e.target.value)}
+                        style={{ ...s.chip, padding:"6px 8px" }}>
+                        {starTargetList.map(t => <option key={t.key} value={t.key}>★ for {t.name}</option>)}
+                      </select>
+                    )}
+                    <button
+                      style={primary
+                        ? {...s.btnPrimary, padding:"8px 14px", flex:"1 1 100%", opacity: off ? 0.5 : 1}
+                        : {...s.chip, ...s.chipActive, padding:"6px 10px", opacity: off ? 0.5 : 1}}
+                      disabled={off}
+                      onClick={starSelected}>
+                      {allStarred ? `☆ Unstar for ${starPlaceName}` : `★ Bring to ${starPlaceName} next time`}
+                    </button>
+                  </>
                 );
               })()}
               {/* Whole-shelf selection: everything the grid shows, or just the
@@ -2975,6 +3052,18 @@ export default function App() {
 
       {/* ── Brand Atlas — lesser-known brand discovery (cached; scouting only
              on explicit tap inside the view) ── */}
+      {view === "bring" && (
+        <BringNextView
+          map={bringNextMap}
+          closets={closets}
+          wardrobe={wardrobe}
+          defaultClosetId={DEFAULT_CLOSET_ID}
+          pickFrom={starPickSource}
+          onUnstar={(key, ids) => updateStars(key, ids, false)}
+          onPick={pickStarsFor}
+          onBack={() => setView("home")}/>
+      )}
+
       {view === "discovery" && (
         <BrandDiscoveryView
           items={available}

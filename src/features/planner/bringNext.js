@@ -72,3 +72,68 @@ export function saveBringNext(map) {
   writeLocal(m);
   return sb.saveSettingJson(BRING_NEXT_KEY, m);
 }
+
+// ── STAR ANY TIME (owner, 2026-12-07) ───────────────────────────────────────
+// "Where do I see / add to the list of things I want to bring to Arizona?"
+// The ★ used to exist only while a trip was active and she was browsing the
+// closet she left, and the list was visible only inside the next trip's pin
+// sheet. So between trips (when she is home, looking at what she wants to
+// take) she had no way to star a piece, and no way to see what she had
+// starred. These helpers let the Select bar star for another closet with no
+// trip on, and back the "To bring next time" list.
+
+/**
+ * Where the Select bar may star the selection for, as [{ key, name }].
+ *  - On a trip, browsing the closet she left: the trip's place (as before).
+ *  - On a trip, on the trip grid: nowhere (she is already there).
+ *  - No trip: every closet except the one she is standing in. A ★ says
+ *    "bring this to THERE", so starring for the closet a piece is in is
+ *    meaningless.
+ */
+export function starTargets({ closets = [], activeTrip = null, browsedId = null, activeClosetId = null, tripPlaceName = "" } = {}) {
+  if (activeTrip) {
+    if (!browsedId) return [];
+    const key = bringNextKey({ destClosetId: activeTrip.destination_closet_id || null, destination: activeTrip.destination_city || activeTrip.destination });
+    return key ? [{ key, name: tripPlaceName || "this trip" }] : [];
+  }
+  return (closets || [])
+    .filter(c => c && c.id && c.id !== activeClosetId)
+    .map(c => ({ key: bringNextKey({ destClosetId: c.id }), name: c.name || "that closet" }));
+}
+
+/** Pure: a key's readable name — the closet's name, or the place as typed. */
+export function placeNameForKey(key, closets = []) {
+  if (!key) return "";
+  if (key.startsWith("closet:")) {
+    const id = key.slice("closet:".length);
+    return (closets || []).find(c => c.id === id)?.name || "Another closet";
+  }
+  const name = key.startsWith("place:") ? key.slice("place:".length) : key;
+  return name.replace(/\b\w/g, ch => ch.toUpperCase());
+}
+
+/**
+ * Pure: the places the list shows, in order — every closet but the default
+ * one (somewhere she travels to), then any closet or typed place that holds
+ * stars. Each entry: { key, name, closetId, pieces, missingIds }.
+ * `pieces` RESOLVE against `wardrobe` (a ★ is a committed set); an id no
+ * longer in it is reported in `missingIds`, never dropped silently.
+ */
+export function bringLists({ map, closets = [], wardrobe = [], defaultClosetId = null } = {}) {
+  const stars = cleanStars(map);
+  const byId = new Map((wardrobe || []).map(it => [String(it.id), it]));
+  const keys = [];
+  for (const c of closets || []) {
+    if (!c?.id) continue;
+    const k = bringNextKey({ destClosetId: c.id });
+    if (c.id !== defaultClosetId || stars[k]) keys.push(k);
+  }
+  for (const k of Object.keys(stars)) if (!keys.includes(k)) keys.push(k);
+  return keys.map(key => {
+    const ids = stars[key] || [];
+    const pieces = ids.map(id => byId.get(id)).filter(Boolean);
+    const missingIds = ids.filter(id => !byId.has(id));
+    const closetId = key.startsWith("closet:") ? key.slice("closet:".length) : null;
+    return { key, name: placeNameForKey(key, closets), closetId, pieces, missingIds };
+  });
+}
