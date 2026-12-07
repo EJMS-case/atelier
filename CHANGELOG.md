@@ -2,6 +2,21 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Lace is a print option — 2026-12-07
+
+### Why
+
+Owner: *"Add lace to the print options please."*
+
+### Changed
+
+- `PATTERNS` (`constants/taxonomy.js`) gains **lace**: the pattern picker on Edit and Add Items, and the list the photo read chooses from. The Visual AI read's enum gains it too.
+- A piece filed as lace is a statement piece (`STATEMENT_PATTERNS`), as the word "lace" in a name or material already was. A lace pair of stockings is captioned "Black · Lace".
+
+### Downstream
+
+No new reads or calls. The photo read's prompt changes by one word. No existing piece is refiled: the Vine Lace Stockings stay "floral" until you change them.
+
 ## [Unreleased] — Stockings are captioned by colour and print — 2026-12-07
 
 ### Why
