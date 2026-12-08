@@ -94,7 +94,7 @@ function slotsFor(occasion, weather) {
 async function runCell(occasion, weather) {
   const slots = slotsFor(occasion, weather);
   const inventory = formatInventory(CLOSET, getSleeveType);
-  const { staticPreamble, dynamicBody } = buildStylingPrompt({
+  const { staticPreamble, inventoryText, dynamicBody } = buildStylingPrompt({
     occasion,
     weather,
     inventoryBlock: inventory,
@@ -107,6 +107,7 @@ async function runCell(occasion, weather) {
   await generateValidatedLooks({
     apiKey,
     staticPreamble,
+    inventoryText,
     dynamicBody,
     idMap,
     allItems: CLOSET,

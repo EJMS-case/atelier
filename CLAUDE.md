@@ -303,6 +303,13 @@ Conventions worth knowing:
   occasion memory, and aged Style Insights (2026-12-08 sweep). `outfit_logs`
   is still the table of SAVED looks (hearts, the builder, Saved) — read it
   directly only for that.
+- **Style Me's inventory is cached; anything per-tap rides the request**
+  (2026-12-08). `sampleClosetItems({ stable: true })` returns the room's whole
+  pool in a fixed order, and it is sent with the contact sheets before a second
+  cache breakpoint. Rotation is three W-ID lines in the request (`restIds`,
+  `recentRepeatIds`, `leadIds`). Never add a per-tap tag, a shuffle or a
+  per-tap removal to the inventory: one changed byte re-sends ~20k tokens on
+  every tap (`rotation.test` holds byte-identity).
 - **A long AI call runs in `src/lib/backgroundRun.js`, never in a screen's
   state.** `startRun(key, task)` once, `useRun(key)` anywhere; the last
   result persists per device. A run she can navigate away from and lose is

@@ -64,7 +64,7 @@ VIBE: pick ONE per look from this list, matching what the look actually feels li
 
 VISUAL REFERENCE: contact-sheet images (W001, W002…) are attached when available. Trust photos over text when they conflict.
 
-INVENTORY FORMAT (in REQUEST): each line leads with \`W### [Color, pattern?]\` — the color name is the user's own description, use it for color reasoning. Then category>subcategory (with an optional formality token \`f1\`–\`f8\`), name, optional knit/sleeve tags (knit \`[weight,fit]\`; sleeve \`[L]\`/\`[S]\`/\`[3Q]\`/\`[N]\`), optional brand, optional notes, optional \`RESTING\` tag, optional \`seen:\` note. Notes are the primary styling description — they take precedence over the item name. A \`seen: …\` segment is a Visual-AI read of the garment's photo (fabric/drape, formality, vibe) — trust it for texture and formality pairing; her colour tag still rules colour.
+INVENTORY FORMAT (the WARDROBE INVENTORY block, before the request): each line leads with \`W### [Color, pattern?]\` — the color name is the user's own description, use it for color reasoning. Then category>subcategory (with an optional formality token \`f1\`–\`f8\`), name, optional knit/sleeve tags (knit \`[weight,fit]\`; sleeve \`[L]\`/\`[S]\`/\`[3Q]\`/\`[N]\`), optional brand, optional notes, optional \`RESTING\` tag, optional \`seen:\` note. Notes are the primary styling description — they take precedence over the item name. A \`seen: …\` segment is a Visual-AI read of the garment's photo (fabric/drape, formality, vibe) — trust it for texture and formality pairing; her colour tag still rules colour.
 FORMALITY (\`f#\`): how dressy she filed a piece — ${FORMALITY_LEGEND}. Soft guidance, never a hard filter: keep a look's pieces within about 2 steps of each other and matched to the occasion (${FORMALITY_BAND_LEGEND}); missing \`f\` = unknown — judge from the piece itself.
 
 ★ NOTES — TWO LAYERS OF MEANING ★
@@ -106,7 +106,7 @@ export function buildStylingPrompt({
   freeTextRequest,
   pairingBlock = "",
   activeExclusions = [],
-  recentlySuggestedItems = [],
+  rotationBlock = "",
   stylePreferences = {},
   inventoryBlock,
   closetCount,
@@ -168,21 +168,17 @@ export function buildStylingPrompt({
     ? `\n⛔ ACTIVE FILTERS — ABSOLUTE HARD RULE:\n${activeExclusions.map(e => `• ${e}`).join("\n")}\n"No X" means NO item of that type appears anywhere in ANY look — not as a hero, not as supporting, not as finishing. If an item is a jean and "No Jeans" is active, that item DOES NOT EXIST for you.\n"X ONLY" means EVERY look must be built that way: if the lower half must be jeans, a look with trousers, a skirt, or a dress is wrong. Any look violating a No/Only filter is an AUTOMATIC FAILURE and must be rebuilt from scratch.\nAn "INCLUDE X" line is different — a positive ask, not a ban: feature the piece where weather and occasion allow, keep normal layering around it, and never fail a look over it.\n`
     : "";
 
-  // NOTE: Don't dump the raw recently-suggested IDs into the prompt — they're
-  // long Supabase IDs, the inventory below uses short W-IDs, and the model
-  // ends up parroting the long IDs into its `items` output and tripping the
-  // validator's "non-existent item" check. The sampler has already removed
-  // recently-suggested items from the inventory when it could, so the
-  // freshness signal is mostly already baked in. We just remind the model
-  // here without leaking IDs.
-  const recentBlock = recentlySuggestedItems.length > 0
-    ? `\n🔄 FRESHNESS: ${recentlySuggestedItems.length} items have been suggested in recent generations and were filtered out of the inventory below when possible. Build looks from what you see — don't ask for pieces that aren't here.\n`
-    : "";
+  // This tap's rotation, by W-ID (stylist.js composes it from the sampler's
+  // restIds / recentRepeatIds / leadIds). The inventory is the room's whole
+  // pool in a fixed order so it rides the prompt cache (2026-12-08); what
+  // used to ride list order and removal rides this uncached block. Never
+  // the long Supabase ids: the model parrots them back into `items`.
+  const recentBlock = rotationBlock ? `\n${rotationBlock}\n` : "";
 
   // Variety nudge — complements the sampler's cross-generation rotation. Pushes
   // the model to spread across the inventory instead of anchoring on the same
   // handful of salient pieces tap after tap (the "same few tops" complaint).
-  const varietyNote = `\n🎲 VARIETY: Range widely across the inventory shown. Within each garment group the inventory is ordered freshest-first — pieces she's seen suggested less often appear EARLIER; when several pieces would work equally well for a slot, prefer the earlier one over a familiar favorite from the tail. Each pull should feel like a fresh look into her closet.\n\n♻️ REDISCOVER: Some pieces are marked \`[RESTING: …]\` — she owns and has worn them before but hasn't reached for them in a while, and she loves being reminded of forgotten favorites. When a resting piece genuinely fits the occasion, weather, and the look's story, prefer it over an obvious recent go-to. Never force one in just to use it, and never build a whole look from resting pieces alone — one well-placed rediscovery per pull is plenty.\n`;
+  const varietyNote = `\n🎲 VARIETY: Range widely across the inventory. When several pieces would work equally well for a slot, prefer one from LEAD WITH (the pieces she has seen suggested least) over a familiar favorite. Each pull should feel like a fresh look into her closet.\n\n♻️ REDISCOVER: Some pieces are marked \`[RESTING: …]\` — she owns and has worn them before but hasn't reached for them in a while, and she loves being reminded of forgotten favorites. When a resting piece genuinely fits the occasion, weather, and the look's story, prefer it over an obvious recent go-to. Never force one in just to use it, and never build a whole look from resting pieces alone — one well-placed rediscovery per pull is plenty.\n`;
 
   const weatherBlock = formatWeather(weather);
 
@@ -329,18 +325,26 @@ ${comfortBlock}${weatherBlock ? weatherBlock + "\n" : ""}${dateBlock}${exclusion
 ${recentBlock}${varietyNote}
 ${availabilityNote}
 ${directionsBlock}${lookCountInstruction}
-────────────────────────────────────────────────────────
-WARDROBE INVENTORY (${closetCount} items — USE ONLY THESE):
-${inventoryBlock}
-
 CRITICAL ID RULE: every \`items[].id\` in your response MUST be a W-ID from the inventory above in EXACT 3-digit padded format (W001, W014, W092). NEVER drop leading zeros — "W51" is wrong, "W051" is correct. Never invent IDs, never use timestamps, never use UUIDs. If you can't satisfy a constraint with the inventory, choose the closest match — don't fabricate.
 
 CRITICAL OUTPUT RULE: pass \`looks\` to the tool as a RAW JSON ARRAY value — NOT as a JSON-encoded string. \`"looks": [{...}]\` is the correct shape.
 
 Seed: ${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
 
+  // The inventory is its own block, sent BEFORE the request and cached with
+  // the contact sheets: nothing in it changes tap to tap for one room and
+  // weather (see closet-sampler's `stable`), so a second breakpoint after
+  // the sheets turns ~20k uncached tokens a tap into a cache read.
+  const inventoryText = `════════════════════════════════════════════════════════
+WARDROBE INVENTORY (${closetCount} items — USE ONLY THESE)
+════════════════════════════════════════════════════════
+Her whole pool for this occasion and weather, grouped by kind in a fixed order. Which pieces sit out this time is in the request.
+
+${inventoryBlock}`;
+
   return {
     staticPreamble: STYLING_STATIC_PREAMBLE,
+    inventoryText,
     dynamicBody,
   };
 }

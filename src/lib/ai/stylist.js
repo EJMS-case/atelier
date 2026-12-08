@@ -50,6 +50,20 @@ export function buildImgSource(imgStr) {
 }
 
 // ── GENERATE OUTFIT (3 validated looks) ─────────────────────────────────────
+// Contact sheets for the last few inventories, keyed on the pool's ids, order
+// and photos. Sheets are canvas work on the phone (seconds) and the cache
+// matches bytes, so the same pool must draw them once.
+const SHEET_MEMO = new Map();
+const SHEET_MEMO_MAX = 4;
+async function contactSheetsFor(sampled, reverseMap) {
+  const key = sampled.map(it => `${it.id}:${it.image || ""}`).join("|");
+  if (SHEET_MEMO.has(key)) return SHEET_MEMO.get(key);
+  const sheets = await generateContactSheets(sampled, reverseMap);
+  SHEET_MEMO.set(key, sheets);
+  while (SHEET_MEMO.size > SHEET_MEMO_MAX) SHEET_MEMO.delete(SHEET_MEMO.keys().next().value);
+  return sheets;
+}
+
 export async function generateOutfit(items, occasion, weather, request, apiKey, previousLooks = [], stylePrefs, aboutMe = {}, styleExcludes = new Set(), extras = {}) {
   // `items` is what the stylist may PICK from (the active closet, or the trip
   // pool). `wardrobe` is everything she owns, used only to resolve records —
@@ -90,7 +104,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   const itemSuggestionCounts = loadSuggestionCounts();
   const recencyRank = getRecencyRank();
 
-  const { sampled, idMap, reverseMap, forceIncludeIds = [], onlyRescueIds = [], occasionNoteIds = [], recentRepeatIds = [] } = sampleClosetItems({
+  const { sampled, idMap, reverseMap, forceIncludeIds = [], onlyRescueIds = [], occasionNoteIds = [], recentRepeatIds = [], restIds = [], leadIds = [] } = sampleClosetItems({
     items,
     occasion,
     styleExcludes,
@@ -107,24 +121,42 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     feedbackScores,
     favoriteItemIds,
     userId: apiKey ? apiKey.slice(-8) : "default",
+    // The inventory is the room's whole pool in a fixed order, so it and its
+    // contact sheets are cached across taps; rotation rides the request.
+    stable: true,
   });
+  // What she may pick from THIS tap: the pool less what sits out. The
+  // availability counts, the pairing sides and the pool-size floor read it.
+  const resting = new Set(restIds);
+  const tapPool = sampled.filter(it => !resting.has(it.id));
   const requestedShortIds = forceIncludeIds
     .map(id => reverseMap[id])
     .filter(Boolean);
 
-  if (sampled.length < 5) {
-    throw new Error(`Only ${sampled.length} items available after filtering. Try a different occasion or add more items.`);
+  if (tapPool.length < 5) {
+    throw new Error(`Only ${tapPool.length} items available after filtering. Try a different occasion or add more items.`);
   }
 
-  // Rotation-floor survivors get a soft "[JUST SHOWN…]" tag on their inventory
-  // line — without it the model has no signal that a backfilled repeat was on
-  // screen minutes ago (the recent-combos block explicitly allows individual
-  // piece reuse, and freshness-band ordering is position-only).
-  const inventory = formatInventory(sampled, getSleeveType, { recentRepeatIds });
+  // The inventory carries no per-tap tag (it is cached); this tap's rotation
+  // is three W-ID lists in the request. Sitting out = shown in her last few
+  // looks or worn in the last 3 days, which the old per-tap list simply left
+  // out; just shown = the floor kept a repeat so the group still works (the
+  // old "[JUST SHOWN]" tag); lead with = least suggested per group (the old
+  // freshest-first list order).
+  const inventory = formatInventory(sampled, getSleeveType);
+  const shortsOf = (ids) => ids.map(id => reverseMap[id]).filter(Boolean);
+  const restShort = shortsOf(restIds);
+  const repeatShort = shortsOf(recentRepeatIds);
+  const leadShort = shortsOf(leadIds);
+  const rotationBlock = [
+    restShort.length ? `🔄 SITTING OUT THIS TIME — shown in her last few looks or worn in the last 3 days. Leave them out unless she named one: ${restShort.join(", ")}.` : "",
+    repeatShort.length ? `JUST SHOWN, kept so the group still works — use one only when nothing fresher does the job: ${repeatShort.join(", ")}.` : "",
+    leadShort.length ? `LEAD WITH — what she has seen suggested least in each group: ${leadShort.join(", ")}.` : "",
+  ].filter(Boolean).join("\n");
 
   // A colour-pairing request (Home's Color Stories) — name which inventory
   // pieces read as each side, by the matcher Home offered the pairing with.
-  const pairing = pairingInRequest(request, sampled);
+  const pairing = pairingInRequest(request, tapPool);
   const sideIds = (side) => side.items.map(it => reverseMap[it.id]).filter(Boolean).slice(0, 24).join(", ") || "none in this pool";
   const pairingBlock = pairing
     ? `THE PAIRING IN HER CLOSET (${pairing.label}) — pieces that read as ${pairing.a.label}: ${sideIds(pairing.a)}. Pieces that read as ${pairing.b.label}: ${sideIds(pairing.b)}. Her colour names are often the brand's (Cacao, Truffle, Brew are browns), so trust this read over the word. Build around one piece from each side.\n`
@@ -136,8 +168,8 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   // there. "bottom" covers pants/leggings/skirts/skorts; skirt-likes are split
   // out for the skirt-or-dress nudge.
   const isSkirtLike = (it) => /skirt|skort|mini|midi|maxi/i.test((it.subcategory || "") + " " + (it.name || ""));
-  const dressCount = sampled.filter(it => { const s = slotForItem(it); return s === "dress" || s === "set"; }).length;
-  const bottoms = sampled.filter(it => slotForItem(it) === "bottom");
+  const dressCount = tapPool.filter(it => { const s = slotForItem(it); return s === "dress" || s === "set"; }).length;
+  const bottoms = tapPool.filter(it => slotForItem(it) === "bottom");
   const skirtCount = bottoms.filter(isSkirtLike).length;
   const pantsCount = bottoms.length - skirtCount;
   const skirtDressAvailable = skirtCount + dressCount > 0;
@@ -265,14 +297,14 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   // per-brief block above did not already carry (App hands the rows over).
   const drawnTo = describeInspirationRead(extras.inspirations || [], { exclude: inspirationVibes });
 
-  const { staticPreamble, dynamicBody } = buildStylingPrompt({
+  const { staticPreamble, inventoryText, dynamicBody } = buildStylingPrompt({
     occasion,
     weather,
     dateContext,
     freeTextRequest: request || null,
     pairingBlock,
     activeExclusions,
-    recentlySuggestedItems,
+    rotationBlock,
     stylePreferences: stylePrefs,
     inventoryBlock: inventory,
     closetCount: sampled.length,
@@ -306,7 +338,10 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   onProgress?.({ step: "sheets", detail: { items: sampled.length } });
   const sheetsStarted = Date.now();
   try {
-    contactSheets = await generateContactSheets(sampled, reverseMap);
+    // Memoised on the inventory: the same pool draws the same sheets, so a
+    // repeat tap skips the canvas work AND sends byte-identical images the
+    // cache can match.
+    contactSheets = await contactSheetsFor(sampled, reverseMap);
   } catch (e) {
     console.warn("[Atelier] Contact sheet generation failed, falling back to text-only:", e.message);
   }
@@ -338,6 +373,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     result = await generateValidatedLooks({
       apiKey,
       staticPreamble,
+      inventoryText,
       dynamicBody,
       idMap,
       allItems: items,
@@ -356,6 +392,10 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
       sheetMs,
       // A completion that must choose a piece reaches for what reads now.
       trendText: trendBrief?.text || "",
+      // Pieces sitting out this tap: the timing row counts how many a look
+      // used anyway (repetition is watched, not refused), and a retry's slot
+      // hints offer the others first.
+      restShortIds: restShort,
     });
   } catch (e) {
     // Streamed looks were already recorded live at stream time — nothing

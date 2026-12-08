@@ -348,3 +348,65 @@ test("a hearted piece is a within-band tiebreaker only — it never jumps a band
   assert.equal(tops.indexOf("top0"), tops.length - 2,
     "hearted top0 stays in its band: every fresher top precedes it, only top1 trails");
 });
+
+// ── Style Me's cached inventory (2026-12-08, open item 2.2) ───────────────────
+// `stable` returns the room's whole pool in a fixed order, so the inventory
+// and its contact sheets are byte-identical tap to tap and ride the prompt
+// cache; the rotation the per-tap list used to carry comes back as id lists.
+
+test("stable: the inventory is the same list, in the same order, whatever was just shown", () => {
+  const a = sample({ stable: true });
+  recordSuggestedLooks([["top0", "bot0", "shoe0", "bag0"], ["top1", "bot1"]]);
+  const b = sample({
+    stable: true,
+    recentlySuggestedItems: getRecentlySuggestedItems(),
+    recencyRank: getRecencyRank(),
+    itemSuggestionCounts: loadSuggestionCounts(),
+    feedbackScores: { top2: 1 },
+  });
+  assert.deepEqual(b.sampled.map(it => it.id), a.sampled.map(it => it.id), "same pool, same order");
+  assert.equal(formatInventory(b.sampled, () => "unknown"), formatInventory(a.sampled, () => "unknown"), "byte-identical inventory");
+  assert.deepEqual(b.idMap, a.idMap, "same W-IDs");
+});
+
+test("stable: what the per-tap list dropped sits out; the tap is the per-tap list", () => {
+  recordSuggestedLooks([["top0", "bot0", "shoe0", "bag0"]]);
+  const over = {
+    recentlySuggestedItems: getRecentlySuggestedItems(),
+    recencyRank: getRecencyRank(),
+    itemSuggestionCounts: loadSuggestionCounts(),
+  };
+  const perTap = sample(over);
+  const st = sample({ ...over, stable: true });
+  const tapIds = new Set(perTap.sampled.map(it => it.id));
+  const rest = new Set(st.restIds);
+  assert.deepEqual(st.sampled.filter(it => !rest.has(it.id)).map(it => it.id).sort(), [...tapIds].sort());
+  for (const id of ["top0", "bot0", "shoe0", "bag0"]) assert.ok(rest.has(id), `${id} sits out`);
+  assert.ok(st.leadIds.length > 0 && st.leadIds.every(id => tapIds.has(id) && !rest.has(id)), "lead pieces are this tap's fresh pieces");
+});
+
+test("stable: a floor-kept repeat is in the tap and named as just shown, never sitting out", () => {
+  const shoes = [
+    mkItem("s1", "Shoes", "Flats", "Shiena Flat"),
+    mkItem("s2", "Shoes", "Flats", "Shiena Flat"),
+  ];
+  const base = closet.filter(it => it.category !== "Shoes");
+  const st = sample({ items: [...base, ...shoes], recentlySuggestedItems: ["s1", "s2"], stable: true });
+  assert.deepEqual([...st.recentRepeatIds].sort(), ["s1", "s2"]);
+  assert.ok(!st.restIds.includes("s1") && !st.restIds.includes("s2"));
+  assert.ok(!st.leadIds.includes("s1"), "a repeat never leads");
+});
+
+test("the styling prompt sends the inventory as its own block and the rotation in the request", async () => {
+  const { buildStylingPrompt } = await import("../src/prompts/styling-system-prompt.js");
+  const { OCCASION_SLOTS } = await import("../src/constants/styling.js");
+  const out = buildStylingPrompt({
+    occasion: "Work", weather: "", occasionSlots: OCCASION_SLOTS.Work,
+    inventoryBlock: "W001 [Black] | Tops>Tanks | Ribbed Tank", closetCount: 1,
+    rotationBlock: "🔄 SITTING OUT THIS TIME — …: W001.",
+  });
+  assert.match(out.inventoryText, /W001 \[Black\]/);
+  assert.ok(!out.dynamicBody.includes("W001 [Black]"), "the request no longer carries the inventory");
+  assert.match(out.dynamicBody, /SITTING OUT THIS TIME/);
+  assert.ok(!/Seed:/.test(out.inventoryText), "nothing per-tap rides the cached block");
+});
