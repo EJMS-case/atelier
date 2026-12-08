@@ -13,6 +13,13 @@ const hint = { fontSize: 10, color: "var(--color-text-muted)", marginTop: -4, ma
 
 export default function RequestReadBack({ read, onPick, chipStyle }) {
   const pieces = read?.pieces || [];
+  // A colour pairing names colours, not pieces: say how deep each side runs
+  // in the closet she is styling from, by the matcher the stylist is handed.
+  if (read?.pairing) {
+    const { a, b } = read.pairing;
+    const side = (s) => `${s.items.length} ${s.label.toLowerCase()}`;
+    return <div style={hint}>✦ Color-blocking <b>{read.pairing.label}</b> — {side(a)} and {side(b)} pieces to build from. Name a piece to anchor it.</div>;
+  }
   if (pieces.length === 0) {
     return <div style={hint}>✦ Applied as the theme for every look you generate. Name a piece to build around it.</div>;
   }

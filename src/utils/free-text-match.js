@@ -7,9 +7,11 @@
 //
 // Kept apart from closet-sampler.js so the panel can read it from the boot
 // chunk: the sampler rides the stylist chunk, which loads on the first Style
-// Me tap. Nothing here imports the sampler, the prompt, or the validator.
+// Me tap. Nothing here imports the sampler, the prompt, or the validator;
+// wardrobe-coverage (the pairing reader) already rides the boot chunk.
 
 import { classifierNotes } from "./item-helpers.js";
+import { pairingInRequest } from "./wardrobe-coverage.js";
 
 // Stop words that should never count as a match on their own — they appear in
 // everyday phrasing ("my red blazer", "with the satin top") and would flag
@@ -170,6 +172,8 @@ export function matchesFreeText(item, freeText) {
  *   named   — pieces whose full name is in the request (the strong signal;
  *             when any exist they ARE the request, nothing else rides along)
  *   matched — otherwise, the generous matches at the highest specificity
+ *   pairing — a colour pairing the request names instead (pairingInRequest);
+ *             it forces no piece: the stylist is handed each side's pieces
  * `pieces` is whichever of the two applies, at its highest specificity: 68
  * names in her closet belong to two or more pieces that differ only in
  * colour (two "Ponte Knit Pant", Navy and Teal), so among pieces sharing a
@@ -192,6 +196,14 @@ export function resolveRequestedPieces(items, freeText) {
     const pieces = named.length > 0 ? named : literal;
     return { named: pieces, matched: [], pieces };
   }
+  // A colour pairing ("Color-block Black + Brown — build the look around
+  // that pairing") names colours, not garments: the generous match read its
+  // words as a description and offered whichever five pieces carried the
+  // most of "black", "brown", "look" (owner, 2026-12-08). The pairing has its
+  // own reader — the stylist is handed which pieces read as each side — so
+  // nothing is forced, and the panel shows her the pairing instead.
+  const pairing = pairingInRequest(req, list);
+  if (pairing) return { named: [], matched: [], pieces: [], pairing };
   const matched = mostSpecific(list, req);
   return { named: [], matched, pieces: matched };
 }

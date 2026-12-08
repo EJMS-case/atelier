@@ -10,6 +10,7 @@ import { countCloset, isGarment, isEverydayGarment } from "../src/constants/taxo
 import { familyForColorString, effectiveColorFamily } from "../src/constants/color.js";
 import { matchesComboSide, pairingInRequest, autoColorPairs, matchesPairSideText } from "../src/utils/wardrobe-coverage.js";
 import { FASHION_COMBOS } from "../src/constants/fashion-combos.js";
+import { resolveRequestedPieces } from "../src/utils/free-text-match.js";
 import { leavesLegBare, shelfSortComparator } from "../src/utils/item-helpers.js";
 
 const it = (category, extra = {}) => ({ id: Math.random().toString(36).slice(2), category, ...extra });
@@ -52,6 +53,31 @@ test("a Color Stories tap names which pieces read as each side", () => {
   assert.equal(r.a.items.length, 1);
   assert.equal(r.b.items.length, 1);
   assert.equal(pairingInRequest("something warm for the office", pool), null);
+});
+
+test("a pairing she types that is not in the library still reads as two colours, not five pieces (2026-12-08)", () => {
+  const pool = [
+    it("Outerwear", { name: "Murphy Faux Leather Bomber coat", color: "Brown", notes: "black collar, brown leather look" }),
+    it("Bottoms", { name: "Wide-leg Pants", color: "Black" }),
+    it("Tops", { name: "Silk Shell", color: "Cacao" }),
+    it("Shoes", { name: "Ankle Boot", color: "Espresso" }),
+    it("Tops", { name: "Oxford", color: "White" }),
+  ];
+  const req = "Color-block Black + Brown — build the look around that pairing";
+  const r = pairingInRequest(req, pool);
+  assert.equal(r.label, "Black + Brown");
+  assert.equal(r.a.items.length, 1);
+  assert.equal(r.b.items.length, 3, "every brown — Brown, Cacao, Espresso");
+  const read = resolveRequestedPieces(pool, req);
+  assert.deepEqual(read.pieces, [], "a pairing forces no piece");
+  assert.equal(read.pairing.label, "Black + Brown");
+  // A library pairing keeps its sharper label; a piece she names still wins.
+  assert.equal(pairingInRequest("Color-block Black + Espresso", pool).label, "Black + Espresso");
+  assert.equal(resolveRequestedPieces(pool, 'Black + Brown with my "Wide-leg Pants"').pieces[0].name, "Wide-leg Pants");
+  // No "+", or one colour twice, is not a pairing.
+  assert.equal(pairingInRequest("black and brown", pool), null);
+  assert.equal(pairingInRequest("black top + black trousers", pool), null);
+  assert.equal(pairingInRequest("blazer + trousers", pool), null);
 });
 
 test("the stylist's LOOK FACTS read a pairing side by the same vocabulary", () => {
