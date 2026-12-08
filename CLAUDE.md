@@ -466,6 +466,41 @@ ones that feel big:
    photo) and make the fallback the exception. Ask this of every
    `x || fallback` in the AI path.
 
+## Before every merge — the gate (owner, 2026-12-08)
+
+> *"I'm really disappointed … that you're still not thinking, or looking, big
+> picture every time we make edits to this app. How do we make sure this isn't
+> the case moving forward?"*
+
+Said the same day four PRs each fixed one surface and a fifth quietly
+weakened an earlier one (the Style Me cache made "don't re-suggest what you
+wore in the last 3 days" a request instead of a guarantee, hours after it was
+fixed). The list above is the thinking; this is the procedure, and a test
+holds the paper trail. Every PR that touches `src/`:
+
+1. **Readers checked.** For every function, field, column or data shape the
+   diff changes, `grep` every reader in `src/` and name them in the CHANGELOG
+   entry under `### Readers checked`, with what each now does. "No other
+   readers" is an answer; a blank is not. `test:changelog-gate` fails the
+   newest entry without the section.
+2. **Nothing undone.** Read the CHANGELOG entries and the OPEN_ITEMS
+   watch-items of the last 30 days for the same area (sampler, prompts,
+   validator, wear record, planner shapes, counts) and say in the entry which
+   earlier fix this one leaves intact — or which it changes, and why she
+   agreed. A guarantee may not quietly become a preference.
+3. **Live rows.** Any change that reads, counts or reshapes her data runs at
+   least one query against the live project first, and the entry carries the
+   number.
+4. **An unanchored review.** A change to how a look is generated or judged
+   (sampler, prompts, validator, completions, the wear record, plan shapes)
+   gets a second review by a fresh agent given the diff and the code, not
+   your conclusions, before merge. Fix what it confirms; list what you
+   decline and why.
+5. **Her looks, not just the suite.** The suites prove the plumbing; they
+   cannot say whether a look is good. After a generation-path change, say in
+   the entry how quality will be seen (the learning card's lines, a timing
+   field) and add a watch-item telling her what to look for.
+
 ## Working with the owner
 
 Her standing instructions, in her words. These are decisions already made —

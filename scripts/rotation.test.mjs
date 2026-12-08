@@ -410,3 +410,19 @@ test("the styling prompt sends the inventory as its own block and the rotation i
   assert.match(out.dynamicBody, /SITTING OUT THIS TIME/);
   assert.ok(!/Seed:/.test(out.inventoryText), "nothing per-tap rides the cached block");
 });
+
+test("stable: a garment worn in the last 3 days stays OUT of the inventory — a guarantee, not a request", () => {
+  const a = sample({ stable: true, recentlyWornItems: ["top0", "bot0", "shoe0"] });
+  const ids = new Set(a.sampled.map(it => it.id));
+  assert.ok(!ids.has("top0") && !ids.has("bot0"), "worn garments are removed, as #324 made them");
+  assert.ok(ids.has("shoe0"), "shoes are not garments: she wears the same shoes on purpose");
+  // Still cache-stable: what she was SHOWN changes per tap, what she wore does not.
+  recordSuggestedLooks([["top1", "bot1"]]);
+  const b = sample({ stable: true, recentlyWornItems: ["top0", "bot0", "shoe0"],
+    recentlySuggestedItems: getRecentlySuggestedItems(), recencyRank: getRecencyRank() });
+  assert.deepEqual(b.sampled.map(it => it.id), a.sampled.map(it => it.id));
+  // A small group keeps its floor: three trousers, all worn, all stay.
+  const few = [...closet.filter(it => it.category !== "Bottoms"), ...[0, 1, 2].map(i => mkItem(`b${i}`, "Bottoms", "Trousers", `T ${i}`))];
+  const c = sample({ items: few, stable: true, recentlyWornItems: ["b0", "b1", "b2"] });
+  assert.equal(c.sampled.filter(it => it.category === "Bottoms").length, 3, "the floor keeps a group buildable");
+});
