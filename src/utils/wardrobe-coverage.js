@@ -316,12 +316,35 @@ function sideInText(text) {
   const fam = FAMILY_WORDS.find(([w]) => wordIn(w, t));
   return fam ? fam[1] : null;
 }
+// A half of a "+" request is a COLOUR only when nothing but colour words and
+// pairing filler is left in it. "my navy blazer + white jeans" names two
+// pieces, and reading it as Navy + White dropped both from the request
+// (review, 2026-12-08); Home's "Color-block Black + Brown" is colour only.
+const PAIR_FILLER_RE = /\b(?:colou?r[\s-]*block(?:ing|ed)?|colou?rs?|pair(?:ing|ed|s)?|palette|story|stories|tones?|tonal|shades?|with|and|or|in|my|the|a|an|of|please|dark|light|deep|pale|soft|bright|rich|warm|cool|icy|muted)\b/gi;
+const ALL_COLOUR_WORDS = () => [...SIDE_BY_LABEL.map(([w]) => w), ...FAMILY_WORDS.map(([w]) => w)].sort((a, b) => b.length - a.length);
+function colourOnly(half) {
+  let t = String(half || "").toLowerCase().replace(PAIR_FILLER_RE, " ");
+  for (const w of ALL_COLOUR_WORDS()) if (wordIn(w, t)) t = t.split(w).join(" ");
+  return !/[a-z]/.test(t);
+}
+// The pairing is the words AROUND the "+": the left half from its last clause
+// break, the right half up to its first (a dash, a comma, "with my…", "for…").
+// "Black + Brown — build the look around that pairing" is Black + Brown.
+const CLAUSE_BREAK_RE = /[,.;:!?()"“”—–]| - |\b(?:with|for|to|at|on|into|using)\b/i;
+function pairHalves(text) {
+  const parts = String(text).split("+");
+  if (parts.length !== 2) return null;
+  const leftBreaks = parts[0].split(/[,.;:!?()"“”—–]| - /);
+  const left = leftBreaks[leftBreaks.length - 1];
+  const right = parts[1].split(CLAUSE_BREAK_RE)[0];
+  return [left, right];
+}
 export function pairInText(text) {
   if (!text || !String(text).includes("+")) return null;
-  const combo = FASHION_COMBOS.find(c => textCoversCombo(text, c));
+  const sides = pairHalves(text);
+  if (!sides || !sides.every(colourOnly)) return null;
+  const combo = FASHION_COMBOS.find(c => textCoversCombo(sides.join(" + "), c));
   if (combo) return combo;
-  const sides = String(text).split("+");
-  if (sides.length !== 2) return null;
   const a = sideInText(sides[0]);
   const b = sideInText(sides[1]);
   if (!a || !b || a.label === b.label) return null;

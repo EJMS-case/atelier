@@ -36,6 +36,7 @@
 // the full 533-row wardrobe, and tests run it per case.
 
 import { isMiscItem } from "./useVisibleWardrobe.js";
+import { outfitsOf } from "../planner/outfits.js";
 
 
 /** Normalise the several shapes an "item reference" takes across the codebase. */
@@ -119,22 +120,20 @@ export function looksReachable({ plans, pool, wardrobe, itemIdsOf = defaultPlanI
 
 // planned_outfits has carried three shapes over its life: a flat `items` array,
 // an `outfits` array of {items}, and outfits whose items are objects rather than
-// ids. Read all three — a migration-era row is not an invariant violation.
+// ids. `outfitsOf` is the one reader of a day's looks (it reads the old `items`
+// only on a row with no `outfits`): unioning the stale mirror here flagged
+// pieces she had already taken off the day (review, 2026-12-08).
 function defaultPlanItemIds(plan) {
   const ids = [];
-  const push = (v) => { const id = idOf(v); if (id) ids.push(id); };
-  for (const v of (plan?.items || [])) push(v);
-  const outfits = Array.isArray(plan?.outfits)
-    ? plan.outfits
-    : (typeof plan?.outfits === "string" ? safeParse(plan.outfits) : []);
-  for (const o of (outfits || [])) {
-    for (const v of (o?.items || [])) push(v);
+  const outfits = typeof plan?.outfits === "string" ? safeParse(plan.outfits) : plan?.outfits;
+  for (const o of outfitsOf({ ...plan, outfits })) {
+    for (const v of (o?.items || [])) { const id = idOf(v); if (id) ids.push(id); }
   }
   return ids;
 }
 
 function safeParse(s) {
-  try { const v = JSON.parse(s); return Array.isArray(v) ? v : []; } catch { return []; }
+  try { const v = JSON.parse(s); return Array.isArray(v) ? v : null; } catch { return null; }
 }
 
 /**

@@ -5,7 +5,7 @@ import { restoreScroll } from "./utils/restoreScroll.js";
 // only the small feedback helpers are imported statically here.
 import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/stylist/feedback.js";
 import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
-import { deriveWearStats, applyWearStats, lookHistory, wornLooks } from "./features/wear/wearApi.js";
+import { deriveWearStats, applyWearStats, lookHistory, wornLooks, recentlyWornIds } from "./features/wear/wearApi.js";
 import { FINGERPRINT_REFRESH_EVERY } from "./features/profile/learningHealth.js";
 import { runRecutDrip } from "./features/images/recutDrip.js";
 import HomeView from "./features/home/HomeView.jsx";
@@ -267,7 +267,6 @@ export default function App() {
   // pre-selected so hitting Save updates the same pin in place.
   const [editingPlan, setEditingPlan] = useState(null); // { iso, plan }
   const [feedbackScores, setFeedbackScores] = useState({});    // F2 — aggregate item scores
-  const [recentlyWornItems, setRecentlyWornItems] = useState([]); // F2 — item IDs worn in last 3 days
   const [apiKey,     setApiKey]     = useState(() => loadApiKey());
   const [rmbgKey,    setRmbgKey]    = useState(() => loadRmbgKey());
   const [syncStatus, setSyncStatus] = useState("idle"); // idle | syncing | synced | error
@@ -820,15 +819,8 @@ export default function App() {
     Promise.all([sb.fetchFavorites(), refreshWearData()]).then(([favs, { plans, logs }]) => {
       setFavorites(favs || []);
 
-      const cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
-      // The calendar is the worn record (lookHistory); the logs alone held
-      // ten looks from August to December, so this anti-repeat had been
-      // reading nothing (2026-12-08 sweep).
-      const wornIds = new Set();
-      wornLooks(plans || [], logs || []).forEach(look => {
-        if (look.date_worn >= cutoff) look.garment_ids.forEach(id => wornIds.add(id));
-      });
-      setRecentlyWornItems([...wornIds]);
+      // The 3-day anti-repeat is read at each Style Me tap from the record
+      // (recentlyWornIds), so a look logged after mount counts at once.
 
       // Loved looks = hearted outfit_logs (newest first, capped).
       const lovedIds = new Set((favs || []).filter(f => f.type === "outfit").map(f => f.reference_id));
@@ -1444,10 +1436,18 @@ export default function App() {
         .map(r => r.vibe_text)
         .filter(Boolean);
       const fingerprintText = styleFingerprint?.text || "";
-      // Overlay calendar-derived wear so the stylist sees accurate last_worn
-      // (drives the [RESTING] rediscovery tag). Falls back to the item as-is
-      // when there's no wear record.
-      const itemsForStyling = applyWearStats(available, wearStatsRef.current);
+      // The wear record drives rotation: the 3-day anti-repeat, the resting
+      // tag, occasion memory. A tap before the mount fetch lands waits for it
+      // rather than styling from no record (review, 2026-12-08) — the fetch is
+      // shared, so this costs nothing when it is already in flight.
+      let wear = { plans: wearData.plans, logs: wearData.logs, stats: wearStatsRef.current };
+      if (!wear.stats) {
+        const fresh = await refreshWearData().catch(() => null);
+        if (fresh) wear = { ...fresh, stats: wearStatsRef.current };
+      }
+      const record = wear.plans || wear.logs ? wornLooks(wear.plans || [], wear.logs || []) : [];
+      const recentlyWornItems = recentlyWornIds(record);
+      const itemsForStyling = applyWearStats(available, wear.stats);
       // Auto color pairs — in-fashion pairs her closet already supports,
       // merged alongside her hand-picked list (deterministic, zero AI calls).
       // She asked to stop having to type her own colors; this is that.
@@ -1463,7 +1463,7 @@ export default function App() {
         { wardrobe, feedbackScores, recentlyWornItems, onLook, onProgress, inspirationVibes, inspirations, styleFingerprint: fingerprintText, lovedLooks, dislikedLooks, lookEdits,
           // Occasion memory inputs (roadmap A4) — raw rows already in state,
           // summarized to text lines inside generateOutfit (occasionMemory.js).
-          outfitLogs: wearData.logs || [], wornRecord, lovedFeedback,
+          outfitLogs: wear.logs || [], wornRecord: record, lovedFeedback,
           // Hearted pieces — a tiny within-band sampler tiebreaker (see closet-sampler.js).
           favoriteItemIds: favorites.filter(f => f.type === "piece").map(f => f.reference_id),
           count }

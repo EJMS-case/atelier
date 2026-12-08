@@ -660,8 +660,6 @@ export function sampleClosetItems({
     it.category === "Dresses" || FILTER_TYPES.skirts.match(it)
   );
 
-  // The room's pool before this tap's rotation — what `stable` returns.
-  const eligible = pool;
 
   // ── 3b. Rotate out recently-worn / recently-suggested pieces so the same
   // items don't surface tap after tap. The old rule was all-or-nothing: drop
@@ -680,6 +678,30 @@ export function sampleClosetItems({
     const byId = new Map(items.map(it => [it.id, it]));
     return (recentlyWornItems || []).filter(id => { const it = byId.get(id); return it && isGarment(it); });
   })();
+  // The room's pool before this tap's rotation — what `stable` returns — less
+  // the garments she WORE in the last 3 days. That one stays a removal, not a
+  // request (2026-12-08: #324 made "don't hand back what I wore this week"
+  // read the calendar, and the cache must not soften it). It changes once a
+  // day, so the cached inventory holds. Same exemptions and per-group floor
+  // as the rotation below, so a small Hot Work pool is never emptied.
+  const eligible = (() => {
+    const worn = new Set(wornGarmentIds);
+    if (!worn.size) return pool;
+    const WORN_FLOOR = { tops: 6, bottoms: 4, dresses: 2, outerwear: 3, shoes: 4, bags: 4, accessories: 5 };
+    const byBucket = {};
+    for (const it of pool) (byBucket[getBucket(it)] ||= []).push(it);
+    const keep = new Set();
+    for (const [bucket, group] of Object.entries(byBucket)) {
+      const exempt = (it) => !worn.has(it.id) || freeTextOverrideIds.has(it.id) ||
+        (boostHosiery && isHosieryItem(it)) || includeTypes.some(t => t.match(it));
+      const fresh = group.filter(exempt);
+      const wornHere = group.filter(it => !exempt(it)).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+      const need = Math.max(0, (WORN_FLOOR[bucket] ?? 4) - fresh.length);
+      for (const it of [...fresh, ...wornHere.slice(0, need)]) keep.add(it.id);
+    }
+    return pool.filter(it => keep.has(it.id));
+  })();
+
   const norepeatBlocked = new Set([
     ...wornGarmentIds,
     ...(recentlySuggestedItems || []),
@@ -920,7 +942,10 @@ export function sampleClosetItems({
     const key = (it) => `${it.category || ""}>${it.subcategory || ""}`;
     // Every tap list is drawn from `eligible` (rotation only drops), so the
     // whole pool is the tap list plus what sits out.
-    const stableList = [...eligible].sort((a, b) =>
+    // A tap piece the worn floor above did not keep (a tiny group, where the
+    // rotation floor chose by recency) still belongs in the list.
+    const stableIds = new Set(eligible.map(it => it.id));
+    const stableList = [...eligible, ...sampled.filter(it => !stableIds.has(it.id))].sort((a, b) =>
       (order.indexOf(getBucket(a)) - order.indexOf(getBucket(b))) ||
       (hose(a) - hose(b)) || (trail(a) - trail(b)) ||
       key(a).localeCompare(key(b)) || String(a.id).localeCompare(String(b.id)));

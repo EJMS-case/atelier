@@ -74,7 +74,10 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
   // The last 60 days — the same line Back in Rotation draws ("resting 60+"),
   // so a piece is either in her rotation or resting, never both.
   const wornSince = addDaysIso(todayIso, -ROTATION_DAYS);
+  // Both wait for the wear record: before it lands a piece reads its archived
+  // columns, and Home flashed weeks-old numbers (review, 2026-12-08).
   const wornByRoom = useMemo(() => {
+    if (!wearStats) return [];
     const record = Array.isArray(wardrobe) && wardrobe.length ? wardrobe : items;
     return mostWornByRoom(applyWearStats(record, wearStats), 8, { since: wornSince });
   }, [wardrobe, items, wearStats, wornSince]);
@@ -107,9 +110,10 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
   // tees / activewear / lounge / swim, per the owner), for this week's
   // weather; date-seeded rotation keeps the surfaced set fresh daily.
   const neglected = useMemo(() => {
+    if (!wearStats) return [];
     const resting = neglectedItems(wearItems, ROTATION_DAYS).filter(isResurfaceCandidate);
     return rotateDaily(filterByWeather(resting, nudgeBucket), todayIso);
-  }, [wearItems, nudgeBucket, todayIso]);
+  }, [wearItems, wearStats, nudgeBucket, todayIso]);
 
   // Color Stories — in-fashion color-blocking pairs her closet can make right
   // now (auto-derived, nothing to type), excluding pairs she already keeps by

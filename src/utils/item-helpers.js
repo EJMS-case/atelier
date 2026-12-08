@@ -157,12 +157,22 @@ const roomVetoRe = {};
 // the piece goes ANYWHERE, not to the Occasion room: read as a room word, they
 // sent a chunky sweater and a denim shirt into Occasion and would have filed
 // them cocktail (2026-12-08). Struck before any room is read.
-const ANY_ROOM_RE = /\b(?:any|all|every)\b[a-z\s]{0,24}?\b(?:occasion|event)s?\b/gi;
+// "any occasion", "all weather and occasions", "any season or occasion" mean
+// anywhere — but the words between may themselves be a room: "great for all
+// work events" names Work (review, 2026-12-08: a 24-letter gap ate the room).
+// So the phrase is struck only when nothing between "all" and "occasions" is
+// a room word.
+const ANY_ROOM_RE = /\b(?:any|all|every)\b([a-z\s]{0,24}?)\b(?:occasion|event)s?\b/gi;
+let anyRoomWordRe = null;
+const stripAnyRoom = (text) => text.replace(ANY_ROOM_RE, (m, between) => {
+  anyRoomWordRe ||= new RegExp(`\\b(?:${Object.values(ROOM_WORDS).join("|")})s?\\b`, "i");
+  return anyRoomWordRe.test(between) ? m.replace(/\b(?:occasion|event)s?\b/i, " ") : " ";
+});
 export function noteNamesOccasion(item, occasion) {
   const words = ROOM_WORDS[occasion];
   if (!words) return false;
   const rx = roomWordsRe[occasion] ||= new RegExp(`\\b(?:${words})s?\\b`, "i");
-  return rx.test(((item.name || "") + " " + classifierNotes(item)).replace(ANY_ROOM_RE, " "));
+  return rx.test(stripAnyRoom((item.name || "") + " " + classifierNotes(item)));
 }
 
 // ── Negative occasion notes ("NOT FOR WORK") ─────────────────────────────────
@@ -304,16 +314,19 @@ export function formalityFromLine(item) {
   if (derivedCache.has(item)) return derivedCache.get(item);
   let out = null;
   const blackTie = BLACK_TIE_RE.test(classifierNotes(item));
-  if (CATEGORY_STEP[item.category] != null) {
+  // Her line first — a room she names outranks a category's default
+  // (CLAUDE.md: "A room her line names outranks the number"); the category
+  // speaks only when the line names no room. Until the 2026-12-08 review the
+  // order was reversed: an Occasionwear dress whose line said "dinner, date
+  // night" read cocktail.
+  const rooms = Object.keys(ROOM_STEP).filter(r => lineWearsTo(item, r));
+  if (rooms.length) {
+    const top = rooms.reduce((a, b) => (ROOM_STEP[b] > ROOM_STEP[a] ? b : a));
+    const value = top === "Occasion" && blackTie ? 8 : ROOM_STEP[top];
+    out = { value, why: `your line names ${rooms.map(r => r.toLowerCase()).join(", ")}` };
+  } else if (CATEGORY_STEP[item.category] != null) {
     const v = item.category === "Occasionwear" && blackTie ? 8 : CATEGORY_STEP[item.category];
     out = { value: v, why: `filed under ${item.category}` };
-  } else {
-    const rooms = Object.keys(ROOM_STEP).filter(r => lineWearsTo(item, r));
-    if (rooms.length) {
-      const top = rooms.reduce((a, b) => (ROOM_STEP[b] > ROOM_STEP[a] ? b : a));
-      const value = top === "Occasion" && blackTie ? 8 : ROOM_STEP[top];
-      out = { value, why: `your line names ${rooms.map(r => r.toLowerCase()).join(", ")}` };
-    }
   }
   derivedCache.set(item, out);
   return out;

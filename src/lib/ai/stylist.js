@@ -149,7 +149,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   const repeatShort = shortsOf(recentRepeatIds);
   const leadShort = shortsOf(leadIds);
   const rotationBlock = [
-    restShort.length ? `🔄 SITTING OUT THIS TIME — shown in her last few looks or worn in the last 3 days. Leave them out unless she named one: ${restShort.join(", ")}.` : "",
+    restShort.length ? `🔄 SITTING OUT THIS TIME — shown in her last few looks (or a near-twin was), or worn in the last 3 days. Leave them out unless she named one: ${restShort.join(", ")}.` : "",
     repeatShort.length ? `JUST SHOWN, kept so the group still works — use one only when nothing fresher does the job: ${repeatShort.join(", ")}.` : "",
     leadShort.length ? `LEAD WITH — what she has seen suggested least in each group: ${leadShort.join(", ")}.` : "",
   ].filter(Boolean).join("\n");
@@ -193,8 +193,8 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     ? ` Her last ${recentLowers.length} looks were ${lean[1] === recentLowers.length ? "all" : "nearly all"} ${lean[0] === "pants" ? "trousers" : lean[0] + "s"} — a different lower half is welcome when the brief allows it.`
     : "";
   const availabilityNote = lookCount === 1
-    ? `AVAILABLE LOWER-HALF OPTIONS: ${pantsCount} pants/leggings, ${skirtCount} skirts, ${dressCount} dresses. Choose the one the brief and the weather want.${leanLine}`
-    : `AVAILABLE LOWER-HALF OPTIONS: ${pantsCount} pants/leggings, ${skirtCount} skirts, ${dressCount} dresses. ${skirtDressAvailable ? "Because skirts/dresses ARE available, at least ONE of the looks should use a skirt or dress (not pants)." : "Only pants/leggings available, so build the lower half from those."}`;
+    ? `AVAILABLE LOWER-HALF OPTIONS THIS TIME (sitting-out pieces aside): ${pantsCount} pants/leggings, ${skirtCount} skirts, ${dressCount} dresses. Choose the one the brief and the weather want.${leanLine}`
+    : `AVAILABLE LOWER-HALF OPTIONS THIS TIME (sitting-out pieces aside): ${pantsCount} pants/leggings, ${skirtCount} skirts, ${dressCount} dresses. ${skirtDressAvailable ? "Because skirts/dresses ARE available, at least ONE of the looks should use a skirt or dress (not pants)." : "Only pants/leggings available, so build the lower half from those."}`;
 
   // `shuffle` already clones internally; pass the array directly. The briefs
   // are the ROOM's (strategiesFor): Casual gets denim-and-jacket briefs, not

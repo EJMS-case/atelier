@@ -53,6 +53,10 @@ test("a Color Stories tap names which pieces read as each side", () => {
   assert.equal(r.a.items.length, 1);
   assert.equal(r.b.items.length, 1);
   assert.equal(pairingInRequest("something warm for the office", pool), null);
+  // Named pieces joined by "+" are not a colour pairing (review, 2026-12-08):
+  // only halves that are colour words (plus filler) read as one.
+  assert.equal(pairingInRequest("my navy blazer + white jeans", pool), null);
+  assert.equal(pairingInRequest("black top + sky high heels", pool), null);
 });
 
 test("a pairing she types that is not in the library still reads as two colours, not five pieces (2026-12-08)", () => {

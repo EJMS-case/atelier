@@ -16,6 +16,7 @@ import { asArray } from "../../lib/multitag.js";
 import { MODEL_STANDARD } from "../../constants/models.js";
 import { summarizeLookEdits } from "./lookEdits.js";
 import { lookHistory } from "../wear/wearApi.js";
+import { sigOf } from "../planner/outfits.js";
 
 // Compact one-line representation of an outfit. Resolves garment_ids to the
 // minimum metadata Claude needs to spot patterns: category, color, brand,
@@ -61,11 +62,28 @@ export async function generateStyleFingerprint({ items, logs = [], plans = [], e
   // the same day and pieces once — lookHistory, the same list App counts to
   // decide when this read is stale (a log-only count never caught up with
   // `source_count`, so the read only refreshed by hand, 2026-12-08 sweep).
-  const rows = lookHistory(plans, logs).map(r => {
+  // Plus every look she SAVED without wearing it (a builder save, a Style Me
+  // ♥): her clearest statement of taste, and the only rows carrying
+  // `[built by you]`. lookHistory keeps dated rows only, and reading it alone
+  // dropped them (review, 2026-12-08). A saved look she later wore is counted
+  // once, as the worn one.
+  const dated = lookHistory(plans, logs);
+  const datedSigs = new Set(dated.map(r => sigOf(r.garment_ids)));
+  const savedOnly = [];
+  const savedSigs = new Set();
+  for (const l of logs || []) {
+    const ids = Array.isArray(l?.garment_ids) ? l.garment_ids : [];
+    const sig = sigOf(ids);
+    if (l?.date_worn || !sig || datedSigs.has(sig) || savedSigs.has(sig)) continue;
+    savedSigs.add(sig);
+    savedOnly.push({ date_worn: null, garment_ids: ids, occasion: l.occasion || null, occasions: Array.isArray(l.occasions) ? l.occasions : [],
+      weather: l.weather || null, weathers: Array.isArray(l.weathers) ? l.weathers : [], source: l.source || null });
+  }
+  const rows = [...dated, ...savedOnly].map(r => {
     const occList = r.occasions.length ? r.occasions : asArray(r.occasion);
     const wxList  = r.weathers.length  ? r.weathers  : asArray(r.weather);
     return {
-      date: r.date_worn,
+      date: r.date_worn || "saved",
       // Join multi-tagged contexts with "+" so the AI sees "Work+Travel"
       // as one cross-context outfit (vs two duplicates).
       occasionLabel: occList.join("+"),
@@ -130,7 +148,9 @@ ${lines.join("\n")}${editsSection}${lessonsSection}`;
     text,
     // The history it read, as App counts it (lookHistory), so the stale
     // check compares like with like.
-    source_count: rows.length,
+    // Dated looks only: App's stale check counts lookHistory, so a count
+    // that included the undated saves would sit ahead of it and never refresh.
+    source_count: dated.length,
     generated_at: new Date().toISOString(),
   };
 }

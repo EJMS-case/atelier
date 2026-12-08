@@ -127,6 +127,8 @@ section("plan shapes");
     "outfits holding item OBJECTS, not ids");
   assert(looksReachable({ plans: [{ date: "d", outfits: JSON.stringify([{ items: ["p1"] }]) }], pool: all, wardrobe: all }).length === 0,
     "outfits stored as a JSON string");
+  assert(looksReachable({ plans: [{ date: "d", items: ["gone"], outfits: [{ items: ["p1"] }] }], pool: all, wardrobe: all }).length === 0,
+    "a stale `items` mirror beside `outfits` is not read (outfitsOf is the one reader)");
   assert(looksReachable({ plans: [{ date: "d", outfits: "not json" }], pool: all, wardrobe: all }).length === 0,
     "unparseable outfits do not throw");
   assert(looksReachable({ plans: { "2026-01-01": { date: "d", items: [] } }, pool: all, wardrobe: all }).length === 0,
