@@ -2,6 +2,50 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — One copy each: the wear record and a day's looks — 2026-12-08
+
+### Why
+
+Owner: "Do 3 then 2 then 1". Item 2 was to remove the copies that drift. Two copies were drifting.
+
+**Stored `wear_count` / `last_worn` on each piece.** Every log incremented and every unlog decremented these columns, separately from the calendar. Live, 252 of the 303 worn pieces disagreed with the calendar. `applyWearStats` fell back to the stored values for any piece the record had not seen. The closet's *Last worn* filter read the column directly. The chip counts fell back to it too.
+
+**The plan row's top-level `items`, a mirror of look #0.** Live, 5 days had drifted (April to June).
+- The month grid drew the mirror while the day sheet drew `outfits`.
+- Editing look #0 opened the builder on the mirror.
+- The trip screen's `healPlan` *trusted the mirror* over `outfits[0]` and wrote it back.
+- Deleting a piece found plan days only through the mirror. A piece in a day's second look was never cleaned out: live, one piece sits on 3 days, and the mirror found 1 of them.
+- The last-resort save fallbacks wrote only the mirror, so on a day with looks the save vanished with no message.
+
+### Changed
+
+- **Wear:** nothing writes `wear_count` / `last_worn` any more. `bumpWearCounts`, `unbumpWearCounts` and `setLastWornBulk` are deleted, along with the local +1/−1 edits. A log, unlog, re-wear or save refreshes the wear record instead.
+  - `applyWearStats` is the one source. A piece with no record reads 0 wears and never worn. A record that has not loaded passes items through.
+  - `upsert` drops the overlay's wear fields, so an Edit opened from Home cannot write a derived count into the archive.
+  - The *Last worn* filter and the chip counts read the record.
+- **Looks:** `buildPlanPayload` no longer writes `items`.
+  - `outfitsOf` reads the old field only for the 24 rows from before `outfits` existed, whose `outfits` is null. An empty `outfits` is a day with no looks, so a stale mirror can never bring a removed look back.
+  - The month grid and the plan editor read the look itself. `healPlan` is deleted.
+  - Deleting a piece finds every day it is on, through `outfits` (jsonb containment, verified live).
+  - The save fallbacks now say "Couldn't reach your planner, so the day wasn't saved." A failed worn-pin writes nothing; the log keeps the date and the record reads logs.
+- Class checks:
+  - `wear-stats.test`: no file may set `wear_count` / `last_worn`, call the deleted writers or fall back to the stored count.
+  - `day-looks.test`: no file may read a plan row's `items`, repair from the mirror, or open the editor on the raw row.
+
+### Left alone, for her
+
+- The two columns stay as an archive; nothing reads or writes them.
+- 3 pieces have one stored wear each and no calendar or worn-log record (a Denim Slingback, a Satin Maxi Skirt, a Button-Up Blouse; each sits in a saved look with no date). They now read as never worn.
+- 3 look entries name pieces that were deleted before this fix: 05-28, and the "Dinner at atacama" (06-13) and "Vik dinne" (06-16) evening looks. Nothing draws them.
+- No migration and no data written.
+
+### Downstream
+
+- **Efficiency:** each wear log does one record refresh instead of 2N item PATCHes.
+- **Effectiveness:** every count, cost per wear, the resting tag Style Me reads, Back in Rotation and the recap now agree with the calendar. The grid, the editor and the trip screen draw the same look.
+- **Speed:** fewer writes per log.
+- **Education:** the fingerprint, occasion memory and anti-repeat already read the record. Now nothing anywhere reads the drifting copy.
+
 ## [Unreleased] — Style Me's closet list is cached between taps — 2026-12-08
 
 ### Why

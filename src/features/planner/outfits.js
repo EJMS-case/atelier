@@ -1,8 +1,11 @@
 // ── Multi-outfit-per-day helpers ─────────────────────────────────────────────
 // A plan row used to be a single look: { items: [ids], occasion }. Now a plan
 // can hold several outfits in `outfits` (jsonb) — e.g. Disneyland daytime +
-// dinner. The legacy `items`/`occasion` fields still mirror outfit #0 so the
-// month-grid collage and DayModal preview keep working unchanged.
+// dinner. `outfits` is the only copy: the top-level `items` mirror of outfit
+// #0 stopped being written on 2026-12-08 (it had drifted on 5 days, the month
+// grid drew it while the day sheet drew outfits, and deleting a piece found
+// days only through it). `items` is read only for the 24 rows from before
+// `outfits` existed (Feb–Jul 2026), whose `outfits` is null.
 //
 // New shape on disk:
 //   plan.outfits = [
@@ -25,7 +28,9 @@ export function newOutfitId() {
 export const sigOf = (ids) => [...new Set((ids || []).map(String))].sort().join("|");
 
 export function outfitsOf(plan) {
-  if (Array.isArray(plan?.outfits) && plan.outfits.length > 0) {
+  // An empty array is a day with no looks — never a cue to read the old
+  // mirror, which would bring a removed look back.
+  if (Array.isArray(plan?.outfits)) {
     const lone = plan.outfits.length === 1;
     return plan.outfits.map(o => {
       const occasion = o.occasion || plan.occasion || null;
@@ -192,15 +197,13 @@ export function unionTags(...lists) {
   return [...new Set(lists.flat().filter(Boolean))];
 }
 
-// When saving, we serialize the working outfits array AND mirror outfit #0 into
-// the legacy fields so anything still reading plan.items / plan.occasion keeps
-// rendering the "primary" look for the day. Calendar grid, DayModal, weekly
-// agenda — none of those needed changes.
+// When saving, we serialize the working outfits array. The day's `occasion`
+// is still its first look's first tag; `items` is no longer written (see the
+// header).
 export function buildPlanPayload({ date, outfits, source, notes, weather, activity, day_label, weathers }) {
   const first = outfits[0] || { items: [], occasion: null };
   return {
     date,
-    items: first.items || [],
     occasion: occasionsOfLook(first)[0] || null,
     outfits: outfits.map(o => {
       const tags = occasionsOfLook(o);

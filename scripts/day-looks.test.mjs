@@ -77,3 +77,28 @@ test("an edit in the builder saves the occasion she picked onto that look", () =
   }
   assert.match(app, /occasions:\s+editedLookTags\(editingPlan\)/, "the builder opens on the look's tags");
 });
+
+// ── One copy of a day's looks (2026-12-08) ────────────────────────────────────
+// The top-level `items` mirrored look #0 and drifted: on 5 days the month grid
+// drew it while the day sheet drew `outfits`, a trip repair rolled outfits[0]
+// back to it, and deleting a piece found days only through it (a piece in a
+// second look stayed behind). `outfits` is the one copy now.
+test("outfits is the one copy: no mirror written, and an empty day never reads the old one", async () => {
+  const { buildPlanPayload, outfitsOf } = await import("../src/features/planner/outfits.js");
+  const row = buildPlanPayload({ date: "2026-12-08", outfits: [{ id: "o1", items: ["a", "b"], occasion: "Work" }] });
+  assert.ok(!("items" in row), "buildPlanPayload writes no `items` mirror");
+  assert.deepEqual(outfitsOf({ outfits: [], items: ["stale"] }), [], "a day whose looks were removed stays empty");
+  assert.deepEqual(outfitsOf({ outfits: null, items: ["a"] })[0].items, ["a"], "a row from before `outfits` still reads");
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const files = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : /\.(js|jsx)$/.test(f) && files.push(p); } };
+  walk("src");
+  for (const f of files) {
+    if (f === "src/features/planner/outfits.js" || f === "src/lib/supabase.js") continue;
+    const code = readFileSync(f, "utf8");
+    assert.doesNotMatch(code, /(?<![.\w])plan\??\.items\b(?!\s*\|\|\s*\[\]\s*[,})])/, `${f} reads a plan row's \`items\` mirror — read outfitsOf(plan)`);
+    assert.doesNotMatch(code, /healPlan\(/, `${f} repairs outfits from the mirror`);
+    assert.doesNotMatch(code, /onEditPlan\(activeDay, p\)/, `${f} opens the editor on the raw row (its mirror), not the look`);
+  }
+});

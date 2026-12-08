@@ -303,6 +303,11 @@ Conventions worth knowing:
   occasion memory, and aged Style Insights (2026-12-08 sweep). `outfit_logs`
   is still the table of SAVED looks (hearts, the builder, Saved) — read it
   directly only for that.
+  **A piece's wear count and last-worn date are the record's** (`applyWearStats`):
+  the stored `wear_count` / `last_worn` columns are an archive nothing writes
+  (2026-12-08; 252 of 303 had drifted). **A day's looks are `outfits`, the one
+  copy** — read them through `outfitsOf`; the top-level `items` mirror is no
+  longer written and is read only for the 24 pre-`outfits` rows.
 - **Style Me's inventory is cached; anything per-tap rides the request**
   (2026-12-08). `sampleClosetItems({ stable: true })` returns the room's whole
   pool in a fixed order, and it is sent with the contact sheets before a second

@@ -764,8 +764,10 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
             iso === tripForDay.start_date ||
             (iso < tripForDay.start_date === false && isoDate(startOfMonth(anchor)) === iso)
           );
-          const planItems = resolveItemIds(wardrobe, plan?.items);
           const planOutfits = outfitsOf(plan);
+          // The square draws the day's first look — from `outfits`, the one
+          // copy (the `items` mirror is gone, 2026-12-08).
+          const planItems = resolveItemIds(wardrobe, planOutfits[0]?.items);
           const isToday = iso === todayIso;
           return (
             <button key={iso}
@@ -871,7 +873,10 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
             // Outfit #0 goes through the plan editor (keeps the row's saved
             // layout); every other slot opens the builder targeted at its
             // index in outfits[] — same path trip-day edits use.
-            if (idx === 0 && onEditPlan) onEditPlan(activeDay, p);
+            // The editor reads `items` as the look being edited: hand it this
+            // look's pieces, never the row's old top-level mirror (which
+            // drifted, and is no longer written — 2026-12-08).
+            if (idx === 0 && onEditPlan) onEditPlan(activeDay, { ...p, items: outfit.items || [] });
             else if (onBuildDay) onBuildDay(activeDay, outfit.items || [], idx, null, null, occasionsOfLook(outfit));
           } : undefined}
           onBuildDay={onBuildDay ? (label) => {
