@@ -2,6 +2,74 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — The worn record is the calendar, everywhere — 2026-12-08
+
+### Why
+
+Owner, after the Most worn and Black + Brown fixes: *"Do these bugs we've fixed here have wider impact? Check everything. Fix everything. Make sure nothing is broken and nothing negates the other."*
+
+The sweep found the same two bug families in other places.
+
+**1. Reading the old worn-log table instead of the calendar.** Since August `outfit_logs` holds 10 worn looks; the calendar holds about 70 worn days. Readers that used the logs alone:
+- **The style fingerprint never refreshed on its own.** App compared the log count (72) against `source_count` (369 looks, logs and calendar), so "10 new looks" could never be reached. It refreshed only when she tapped it.
+- **Style Me's 3-day anti-repeat had nothing to read**, so a piece worn yesterday came straight back.
+- **Style Me's occasion memory** (what she reaches for in each room) read 1 line where her calendar gives 4. The same was true of `learnedContext`, so the chat, Evaluate and trips were affected too.
+- **Style Insights** built its anchors, signature pairs, recent outfits and the profile prompt from logs only.
+- **Shopping's "rooms you actually dress for"** (last 120 days) read logs only.
+- **The look echo** ("Echoes your Work look from Oct 12") missed every calendar day since August.
+
+**2. Reading a planner day as one look.** The style fingerprint read the row's `items` (the first look only) under the day's full list of occasions. Home's Coming Up showed only the first look of each day.
+
+**3. The colour-pairing rescue.** On a pairing request, the sampler still let every loosely matching piece bypass the room's softer filters (an evening piece into Work).
+
+### Changed
+
+- `lookHistory(plans, logs)` / `wornLooks(plans, logs)` in `wearApi.js` are the one reader of her look history: every planner look with its own tags, plus the logs, with a pin and its log for the same day and pieces counted once. `wornLooks` is the past only, newest first.
+- The fingerprint builds from `lookHistory`, and `source_count` counts its rows. App's stale check and Style Profile's "new since this read" count the same list.
+- Readers moved to `wornLooks`: the anti-repeat (garments only — shoes, bags, belts and jewellery are worn on repeat on purpose and never rest), Style Me's occasion memory (`wornRecord` extra), `learnedContext`'s occasion memory (fetches the plans alongside the logs, in parallel), Style Insights (anchors use the derived wear count, ≥5, top 8), Shopping's rooms, and the look echo (worn record plus saved looks with no wear date).
+- Home's Coming Up shows every look on the day (`flattenPlanItemIds`), as Today does.
+- The sampler gives a colour pairing no free-text rescue (`pairInText`).
+- CLAUDE.md gains the worn-record convention; ATELIER_STATE describes the new Most worn.
+- Restores the changelog entries for #322 and #323, which did not make it into those commits.
+
+### Checked and left as they are
+
+- The chat's and Evaluate's pairing read (`standard.js`) already read a "Brown" side by family.
+- Every other planner reader already goes look by look (`outfitsOf`). The calendar's own log reads (the ♥, displaced looks, the day sheet's saved looks) work on SAVED looks by design.
+- Total wears, last worn, cost per wear and Back in Rotation are unchanged.
+- Most worn and Back in Rotation share `ROTATION_DAYS`, so no piece appears on both strips. The anti-repeat (3 days) and Most worn (60 days) answer different questions and do not conflict.
+
+### Downstream
+
+Efficiency: `learnedContext` adds one plans read in parallel with its existing reads, cached on the same 5-minute TTL; everything else uses data App already holds. Speed: no change on the tap. Effectiveness: the anti-repeat, occasion memory and fingerprint refresh were silently off and now work; live check: 53 worn looks since Oct 9 against 9 logs, and occasion memory went from 1 line to 4. Education: the fingerprint refreshes on its own again, so every surface reads a current portrait.
+
+## [Unreleased] — Most worn counts the last 60 days, by each look's own room (#323) — 2026-12-08
+
+### Why
+
+Owner, on Home's Most worn: *"There's just no way these most worn items are right. I haven't worn some of these in weeks?"*
+
+- **A two-look day put every piece in all of the day's rooms.** `deriveWearStats` read the day's `occasions`, not each look's own. On 11-06 the leather jacket, in the Dinner look only, counted as a Work wear.
+- **The counts went back to April.** The Ruby Silk Tank (last worn 10-12), the Cece Blouse (09-25) and the Featherweight Tee (09-05) ranked on wears from months ago.
+- **The "#n" badges were not ranks** but positions in her shelf order, so "#3 · 10 wears" sat after "#1 · 6 wears".
+
+### Changed
+
+- `deriveWearStats` reads each look's own rooms and keeps each room's days (`roomDays` → `wear_room_days`). `mostWornByRoom(items, n, { since })` counts the window; Home passes `ROTATION_DAYS` (60), the same line Back in Rotation uses. The header reads "MOST WORN · LAST 60 DAYS".
+- The badges are gone. Twin names are labelled by colour (`distinguishingLabel`).
+- The render walk's Arizona log is dated relative to today.
+
+## [Unreleased] — A colour pairing reads as two colours, not five pieces (#322) — 2026-12-08
+
+### Why
+
+Owner: *"Why would asking for black and brown only read 5 pieces? I have a lot of black and a lot of brown pieces."* Black + Brown is not a library pairing (Black + Espresso is), so `pairingInRequest` returned null and the piece matcher read "black", "brown", "look" as a description of garments.
+
+### Changed
+
+- `pairInText` reads a library pairing first, then any two colours either side of a "+" (a library label, a family name, or a shade name).
+- `resolveRequestedPieces` returns `pairing` with no forced pieces; a piece she names in full still wins. The read-back reads "Color-blocking Black + Brown — N black and M brown pieces to build from".
+
 ## [Unreleased] — Lace is a print option — 2026-12-07
 
 ### Why

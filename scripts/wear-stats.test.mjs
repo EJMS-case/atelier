@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  WEAR_ROOMS, WORN_GROUPS, wornGroupOf, wearEligible, wearRoomsOf, deriveWearStats, applyWearStats, mostWornByRoom,
+  WEAR_ROOMS, WORN_GROUPS, wornGroupOf, wearEligible, wearRoomsOf, deriveWearStats, applyWearStats, mostWornByRoom, lookHistory, wornLooks,
 } from "../src/features/wear/wearApi.js";
 
 const PAST = "2026-01-10", PAST2 = "2026-01-11", PAST3 = "2026-01-12", FUTURE = "2999-01-01";
@@ -166,4 +166,27 @@ test("cost per wear and wear counts read the wear record, not the stored column"
   const app = readSrc(new URL("../src/App.jsx", import.meta.url), "utf8");
   assert.ok(/wearStats=\{wearData\.stats\}/.test(app), "App does not hand the Edit screen the wear stats");
   assert.ok(/<ShoppingView[^>]*wardrobe=\{wardrobeWithWear\}/.test(app), "Shopping reads a wardrobe without the wear record");
+});
+
+test("lookHistory: logs + every planner look with its own tags, a pin and its log once; wornLooks is the past, newest first (2026-12-08)", () => {
+  const plans = [
+    { date: PAST, occasion: "Work", occasions: ["Work", "Dinner"], items: ["a", "b"], outfits: [
+      { id: "w", occasion: "Work", items: ["a", "b"] },
+      { id: "d", occasion: "Dinner", items: ["c", "d"] },
+    ] },
+    { date: FUTURE, outfits: [{ id: "f", occasion: "Casual", items: ["e"] }] },
+  ];
+  const logs = [
+    { id: "L1", date_worn: PAST, occasion: "Work", garment_ids: ["b", "a"], source: "builder" }, // same look as the pin
+    { id: "L2", date_worn: PAST2, occasion: "Casual", garment_ids: ["x"] },
+    { id: "S", date_worn: null, garment_ids: ["y"] }, // a saved look, never worn
+  ];
+  const all = lookHistory(plans, logs);
+  assert.equal(all.length, 4, "pin + log once, the Dinner look, the casual log, the planned day");
+  const dinner = all.find(r => r.garment_ids.includes("c"));
+  assert.equal(dinner.occasion, "Dinner", "the second look keeps its own room");
+  assert.deepEqual(dinner.occasions, ["Dinner"]);
+  assert.equal(all.find(r => r.garment_ids.includes("a")).source, "builder", "the log wins the tie");
+  const worn = wornLooks(plans, logs);
+  assert.deepEqual(worn.map(r => r.date_worn), [PAST2, PAST, PAST], "no future day, newest first");
 });

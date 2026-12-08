@@ -4,7 +4,7 @@
 // so the same code path works from every save entry point.
 
 import { SUPABASE_URL, sbHeaders } from "../../lib/supabase.js";
-import { outfitsOf } from "../planner/outfits.js";
+import { outfitsOf, sigOf } from "../planner/outfits.js";
 import { nyToday } from "../../lib/time.js";
 import { normalizeOccasion, getSubcatL2, COMFORT_CATEGORIES } from "../../constants/taxonomy.js";
 
@@ -104,6 +104,52 @@ export function deriveWearStats(plans = [], logs = []) {
     stats[id] = { wears: arr.length, lastWorn: arr[arr.length - 1], rooms: byRoom, roomDays };
   }
   return stats;
+}
+
+/**
+ * Her look history as one list: every legacy log, then every planner look
+ * (each with its OWN tags), a pin and its log for the same day and pieces
+ * counted once. `pastOnly` keeps what she has worn (today included); without
+ * it the planned days ride along too (the style fingerprint reads intent as
+ * taste). The calendar has been her record since the summer — the log table
+ * holds 10 looks from August to December — so a reader of `outfit_logs`
+ * alone reads months-old history as current (2026-12-08 sweep).
+ *
+ * @returns {Array<{date_worn:string, garment_ids:string[], occasion:string|null, occasions:string[], weather:string|null, weathers:string[], source:string|null}>}
+ */
+export function lookHistory(plans = [], logs = [], { pastOnly = false } = {}) {
+  const today = nyToday();
+  const out = [];
+  const seen = new Set();
+  const add = (row) => {
+    const sig = sigOf(row.garment_ids);
+    if (!row.date_worn || !sig) return;
+    const key = `${row.date_worn}|${sig}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(row);
+  };
+  const arr = (v) => (Array.isArray(v) ? v : []);
+  for (const l of logs || []) {
+    if (pastOnly && l?.date_worn > today) continue;
+    add({ date_worn: l?.date_worn || null, garment_ids: arr(l?.garment_ids), occasion: l?.occasion || null, occasions: arr(l?.occasions),
+      weather: l?.weather || null, weathers: arr(l?.weathers), source: l?.source || null, id: l?.id });
+  }
+  for (const p of plans || []) {
+    const date = String(p?.date || "").slice(0, 10);
+    if (!date || (pastOnly && date > today)) continue;
+    for (const o of outfitsOf(p)) {
+      add({ date_worn: date, garment_ids: arr(o.items), occasion: o.occasion || null, occasions: arr(o.occasions),
+        weather: p.weather || null, weathers: arr(p.weathers), source: p.source || null });
+    }
+  }
+  return out;
+}
+
+/** What she has worn, newest first: lookHistory's past, sorted. */
+export function wornLooks(plans = [], logs = []) {
+  return lookHistory(plans, logs, { pastOnly: true })
+    .sort((a, b) => (a.date_worn < b.date_worn ? 1 : a.date_worn > b.date_worn ? -1 : 0));
 }
 
 /**

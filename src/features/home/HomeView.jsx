@@ -289,7 +289,9 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
           <div style={sectionHeader}>COMING UP</div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {upcomingPlans.map(plan => {
-              const planItems = resolveItemIds(wardrobe || items, plan.items);
+              // Every look on the day, as Today's strip reads it — `items` is the
+              // first look only.
+              const planItems = resolveItemIds(wardrobe || items, flattenPlanItemIds(plan));
               const tag = plan.day_label || plan.occasion || "";
               return (
                 <button key={plan.date} onClick={onOpenPlanner}

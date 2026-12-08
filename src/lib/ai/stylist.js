@@ -56,7 +56,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   // her history, her loved looks — which can name pieces from the other room.
   // See features/closet/useVisibleWardrobe.js for the vocabulary.
   const wardrobe = (extras.wardrobe && extras.wardrobe.length) ? extras.wardrobe : items;
-  const { feedbackScores = {}, recentlyWornItems = [], onLook, onProgress, inspirationVibes = [], styleFingerprint = "", lovedLooks = [], dislikedLooks = [], lookEdits = [], outfitLogs = [], lovedFeedback = [], favoriteItemIds = [], count = 3 } = extras;
+  const { feedbackScores = {}, recentlyWornItems = [], onLook, onProgress, inspirationVibes = [], styleFingerprint = "", lovedLooks = [], dislikedLooks = [], lookEdits = [], outfitLogs = [], wornRecord = null, lovedFeedback = [], favoriteItemIds = [], count = 3 } = extras;
   // Stage reporting for the waiting screen — { step, detail }. The steps, in
   // the order a tap passes through them: "sampling" → "sheets" → "stylist" →
   // "first-token" → "validating" (→ "retry" / "stalled" on a second pass).
@@ -238,7 +238,9 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   // from raw outfit_logs rows + loved look_feedback rows already fetched by
   // App (no extra network call here). Pure/sync like summarizeLookEdits;
   // text-only lines, [] on thin data → the prompt block simply doesn't render.
-  const occasionMemory = summarizeOccasionMemory({ logs: outfitLogs, lovedLooks: lovedFeedback, items });
+  // The worn record is the calendar plus the logs (wornRecord, from App); the
+  // logs alone stop in August (2026-12-08 sweep).
+  const occasionMemory = summarizeOccasionMemory({ logs: wornRecord || outfitLogs, lovedLooks: lovedFeedback, items });
 
   // Roadmap A5 — her About Me (Settings) → compact silhouette/proportion
   // guidance for the HER BODY & FIT block. Pure/sync like summarizeLookEdits;
