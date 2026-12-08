@@ -125,10 +125,13 @@ export const sb = {
   // normalizations below are upsert's own — PG rejects an empty string in a
   // numeric or uuid column, and no amount of retrying fixes that.
   async upsert(item) {
-    const { image, pending_sync, ...rest } = item;
+    const { image, pending_sync, wear_count, last_worn, wear_rooms, wear_room_days, ...rest } = item;
     // `pending_sync` is a UI-only flag for the local cross-device delete-
-    // protection path; it must never hit Supabase.
-    void pending_sync;
+    // protection path; it must never hit Supabase. The wear fields are the
+    // record's overlay (applyWearStats): a piece opened from Home carries
+    // them, and an Edit save must not write a derived count into the
+    // archived columns (2026-12-08).
+    void pending_sync; void wear_count; void last_worn; void wear_rooms; void wear_room_days;
     const payload = image && !image.startsWith("data:") ? { ...rest, image } : { ...rest };
     if (payload.set_id === "") payload.set_id = null;
     // Empty strings reach numeric columns as `""` and PG rejects them.
@@ -187,9 +190,12 @@ export const sb = {
     } catch { /* best-effort */ }
 
     try {
-      // ── planned_outfits.items + outfits jsonb ─────────────────────────────
+      // ── planned_outfits: every look on the day, and the pre-`outfits` rows ─
+      // Found through `outfits` too: the `items` mirror held only the first
+      // look, so a piece in a day's second look was never cleaned out.
+      const inLook = encodeURIComponent(JSON.stringify([{ items: [id] }]));
       const plansRes = await fetch(
-        `${SUPABASE_URL}/rest/v1/planned_outfits?select=id,items,outfits&items=cs.{${id}}`,
+        `${SUPABASE_URL}/rest/v1/planned_outfits?select=id,items,outfits&or=(items.cs.{${encodeURIComponent(id)}},outfits.cs.${inLook})`,
         { headers: sbHeaders() },
       );
       if (plansRes.ok) {
@@ -412,22 +418,10 @@ export const sb = {
     });
     if (!res.ok) throw new Error("Remove favorite failed");
   },
-  // Set last_worn on many items in ONE request (all get the same date) instead
-  // of a PATCH per garment — logging a 6-piece outfit was firing 6 round-trips.
-  // (The per-item updateItemLastWorn this replaced is deleted — zero callers.)
-  async setLastWornBulk(ids = [], date) {
-    const list = [...new Set(ids)].filter(Boolean);
-    if (list.length === 0) return;
-    const inList = list.map(encodeURIComponent).join(",");
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/wardrobe_items?id=in.(${inList})`, {
-      method: "PATCH",
-      headers: { ...sbHeaders(), "Prefer": "return=minimal" },
-      body: JSON.stringify({ last_worn: date }),
-    });
-    if (!res.ok) throw new Error("Bulk last_worn update failed");
-  },
+  // Nothing writes `last_worn` / `wear_count` on a piece since 2026-12-08:
+  // both are read from the wear record (wearApi.applyWearStats).
   // Move many items to a closet in ONE request — same id=in.(…) bulk-PATCH
-  // pattern as setLastWornBulk (multi-closet, Phase A).
+  // pattern as patchItems (multi-closet, Phase A).
   // One PATCH across many rows — the closet move and the closet grid's
   // bulk filing (Select → Formality, 2026-10-07) both ride it. `patch` is a
   // plain column map; the caller has already normalised it (a number or
@@ -910,7 +904,7 @@ export const sb = {
     if (!res.ok) throw new Error(`deleteTripItems failed ${res.status}`);
   },
   // Bulk status flip (suggested | packed | left_behind) — same id=in.(…)
-  // pattern as setLastWornBulk. item_id is TEXT (wardrobe ids), so encode.
+  // pattern as patchItems. item_id is TEXT (wardrobe ids), so encode.
   async setTripItemStatus(tripId, itemIds = [], status) {
     const list = [...new Set(itemIds)].filter(Boolean);
     if (list.length === 0) return;

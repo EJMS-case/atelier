@@ -5,7 +5,7 @@ import { restoreScroll } from "./utils/restoreScroll.js";
 // only the small feedback helpers are imported statically here.
 import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/stylist/feedback.js";
 import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
-import { bumpWearCounts, unbumpWearCounts, deriveWearStats, applyWearStats, lookHistory, wornLooks } from "./features/wear/wearApi.js";
+import { deriveWearStats, applyWearStats, lookHistory, wornLooks } from "./features/wear/wearApi.js";
 import { runRecutDrip } from "./features/images/recutDrip.js";
 import HomeView from "./features/home/HomeView.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -113,8 +113,9 @@ async function pinWornToDate({ date, itemIds, occasion }) {
     });
     await savePlan(merged);
   } catch {
-    // Last-resort fallback keeps the old behavior so a fetch blip still records something.
-    await savePlan({ date, items: itemIds, source: "worn", occasion: occasion || "Work", notes: null }).catch(() => {});
+    // No fallback write: the old one saved only the `items` mirror, which a
+    // day with looks never reads (2026-12-08). The wear is not lost — its
+    // log carries the date, and the wear record reads logs too.
   }
 }
 
@@ -368,7 +369,7 @@ export default function App() {
   // overlay accurate last_worn onto items before the stylist samples, so the
   // "[RESTING]" rediscovery tag reflects real wear — the stored last_worn column
   // went stale once wear moved to the calendar.
-  const wearStatsRef = useRef({});
+  const wearStatsRef = useRef(null);
   // Planner rows + derived wear stats, fetched ONCE here and shared down the
   // tree. HomeView and LookBackCard used to each re-fetch the same
   // planned_outfits / outfit_logs tables on every Home visit (three
@@ -590,11 +591,11 @@ export default function App() {
     const place = lists[0]?.name;
     return place ? `Star pieces you want to take to ${place} next time.` : "";
   }, [bringNextMap, closets, wardrobe]);
-  const availableWithWear = useMemo(() => applyWearStats(available, wearData.stats || {}), [available, wearData.stats]);
+  const availableWithWear = useMemo(() => applyWearStats(available, wearData.stats), [available, wearData.stats]);
   // The same overlay on everything she owns: a wear count she reads anywhere
   // (the wish read's "worn 14 times") comes from the wear record, never the
   // stored wear_count column, which drifted from it.
-  const wardrobeWithWear = useMemo(() => applyWearStats(wardrobe, wearData.stats || {}), [wardrobe, wearData.stats]);
+  const wardrobeWithWear = useMemo(() => applyWearStats(wardrobe, wearData.stats), [wardrobe, wearData.stats]);
   // What she has worn, calendar and logs alone, newest first — the record
   // Style Me's occasion memory reads (lookHistory in wearApi).
   const wornRecord = useMemo(
@@ -1694,7 +1695,8 @@ export default function App() {
       const days = parseInt(activeFilters.lastWorn);
       if (days > 0) {
         const cutoff = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-        base = base.filter(it => !it.last_worn || new Date(it.last_worn) < cutoff);
+        // The wear record, not the stored column (an archive since 2026-12-08).
+        base = base.filter(it => { const lw = wearData.stats?.[it.id]?.lastWorn; return !lw || new Date(lw) < cutoff; });
       }
     }
     // Global search filter — matches name, brand, color, subcategory, notes,
@@ -1713,7 +1715,7 @@ export default function App() {
       });
     }
     return isSetView ? [] : [...base].sort(defaultSortComparator);
-  }, [closetGrid, activeFilters, deferredSearch, isSetView, isMiscView, miscItems]);
+  }, [closetGrid, activeFilters, deferredSearch, isSetView, isMiscView, miscItems, wearData.stats]);
 
   // Sync status indicator
   const syncLabel = syncStatus === "syncing" ? "⟳ syncing"
@@ -2534,9 +2536,7 @@ export default function App() {
               ? await sb.updateOutfitLog(editing_log_id, patch)
               : await sb.saveOutfitLog(patch);
             if (log.date_worn) {
-              await sb.setLastWornBulk(log.garment_ids || [], log.date_worn);
-              bumpWearCounts(log.garment_ids || []);
-              pinWornToDate({ date: log.date_worn, itemIds: log.garment_ids || [], occasion: log.occasion }).catch(() => {});
+              pinWornToDate({ date: log.date_worn, itemIds: log.garment_ids || [], occasion: log.occasion }).then(() => refreshWearData()).catch(() => {});
             }
             return Array.isArray(result) ? result[0] : result;
           }}
@@ -2612,8 +2612,10 @@ export default function App() {
               });
               await savePlan(merged);
             } catch {
-              // Last-resort fallback so a fetch hiccup still saves *something*.
-              await savePlan(plan);
+              // The old fallback saved the bare payload: only the `items`
+              // mirror, which a day with looks never reads, so the look
+              // vanished silently. Say so instead (2026-12-08).
+              throw new Error("Couldn't reach your planner, so the day wasn't saved. Try again.");
             }
           }}
           onClose={() => {
@@ -2746,16 +2748,9 @@ export default function App() {
                 await sb.saveOutfitLog({ source: "style_me", ...log });
                 const dateWorn = log.date_worn;
                 const ids = log.garment_ids || [];
-                if (dateWorn) {
-                  await sb.setLastWornBulk(ids, dateWorn);
-                  bumpWearCounts(ids); // F6 — track wear count
-                  const updated = items.map(it =>
-                    ids.includes(it.id)
-                      ? {...it, last_worn: dateWorn, wear_count: (it.wear_count || 0) + 1}
-                      : it
-                  );
-                  persistItems(updated);
-                }
+                // A wear is counted from the record (applyWearStats), never
+                // written to the piece: the stored copy drifted (2026-12-08).
+                if (dateWorn) refreshWearData();
                 flashSync("synced");
               }}
               onStyleItem={(it) => {
@@ -2888,30 +2883,20 @@ export default function App() {
             const ids = log?.garment_ids || [];
             const dateWorn = log?.date_worn;
             await sb.updateOutfitLog(log.id, { date_worn: null });
-            unbumpWearCounts(ids);
             // Clear the matching planner pin (if it was created by the
-            // wear-log auto-pin and hasn't been overwritten manually).
-            if (dateWorn) unpinWornFromDate({ date: dateWorn, itemIds: ids }).catch(() => {});
-            const updated = items.map(it =>
-              ids.includes(it.id) ? {...it, wear_count: Math.max(0, (it.wear_count || 0) - 1)} : it
-            );
-            persistItems(updated);
+            // wear-log auto-pin and hasn't been overwritten manually). The
+            // wear counts follow the record.
+            if (dateWorn) await unpinWornFromDate({ date: dateWorn, itemIds: ids }).catch(() => {});
+            refreshWearData();
           }}
           onLogAsWorn={async (log, date) => {
             await sb.updateOutfitLog(log.id, { date_worn: date });
             const ids = log?.garment_ids || [];
-            await sb.setLastWornBulk(ids, date);
-            bumpWearCounts(ids); // F6
             // Pin this look to the planner on the date worn so the calendar
             // reflects what she actually wore (user request: "items I mark
             // as worn, put them on the calendar on the date that I wore them").
-            pinWornToDate({ date, itemIds: ids, occasion: log?.occasion }).catch(() => {});
-            const updated = items.map(it =>
-              ids.includes(it.id)
-                ? {...it, last_worn: date, wear_count: (it.wear_count || 0) + 1}
-                : it
-            );
-            persistItems(updated);
+            await pinWornToDate({ date, itemIds: ids, occasion: log?.occasion }).catch(() => {});
+            refreshWearData();
             flashSync("synced");
           }}
           onWearAgain={async (log) => {
@@ -2927,16 +2912,9 @@ export default function App() {
             };
             await sb.saveOutfitLog(newLog);
             const ids = log.garment_ids || [];
-            await sb.setLastWornBulk(ids, today);
-            bumpWearCounts(ids); // F6
             // Mirror the wear onto the planner calendar.
-            pinWornToDate({ date: today, itemIds: ids, occasion: log.occasion }).catch(() => {});
-            const updated = items.map(it =>
-              ids.includes(it.id)
-                ? {...it, last_worn: today, wear_count: (it.wear_count || 0) + 1}
-                : it
-            );
-            persistItems(updated);
+            await pinWornToDate({ date: today, itemIds: ids, occasion: log.occasion }).catch(() => {});
+            refreshWearData();
             flashSync("synced");
           }}
           onSaveLook={async (log) => {
@@ -2948,12 +2926,9 @@ export default function App() {
               return Array.isArray(result) ? result[0] : result;
             }
             const result = await sb.saveOutfitLog(log);
-            // F6 — if the save included date_worn, bump counts too
+            // A save with a worn date pins the planner; the counts follow the record.
             if (log.date_worn) {
-              await sb.setLastWornBulk(log.garment_ids || [], log.date_worn);
-              bumpWearCounts(log.garment_ids || []);
-              // Pin to the planner on the date worn.
-              pinWornToDate({ date: log.date_worn, itemIds: log.garment_ids || [], occasion: log.occasion }).catch(() => {});
+              pinWornToDate({ date: log.date_worn, itemIds: log.garment_ids || [], occasion: log.occasion }).then(() => refreshWearData()).catch(() => {});
             }
             return Array.isArray(result) ? result[0] : result;
           }}
@@ -2989,7 +2964,7 @@ export default function App() {
               });
               await savePlan(merged);
             } catch {
-              await savePlan(plan); // last-resort fallback
+              throw new Error("Couldn't reach your planner, so the day wasn't saved. Try again.");
             }
           }}
           onBuildSimilar={buildSimilarLook}

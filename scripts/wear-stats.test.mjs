@@ -93,14 +93,16 @@ test("mostWornByRoom with `since` counts only the recent window; a piece rested 
   assert.deepEqual(all.items.map(x => [x.item.id, x.wears]), [["old", 6], ["now", 2]], "no window: all time");
 });
 
-test("applyWearStats overlays wears, last worn and rooms; a piece with no record keeps its stored values", () => {
+test("applyWearStats: the record is the only source — no record reads 0 and never worn; a record not yet loaded passes through", () => {
   const stats = { a: { wears: 3, lastWorn: PAST, rooms: { Work: 3 } } };
-  const [a, b] = applyWearStats([{ id: "a", wear_count: 99 }, { id: "b", wear_count: 4 }], stats);
+  const [a, b] = applyWearStats([{ id: "a", wear_count: 99 }, { id: "b", wear_count: 4, last_worn: "2026-05-03" }], stats);
   assert.equal(a.wear_count, 3);
   assert.equal(a.last_worn, PAST);
   assert.deepEqual(a.wear_rooms, { Work: 3 });
-  assert.equal(b.wear_count, 4, "the stored cache stands where nothing is derived");
-  assert.equal(b.wear_rooms, undefined);
+  assert.equal(b.wear_count, 0, "the stored copy never speaks for a piece the record has not seen (2026-12-08)");
+  assert.equal(b.last_worn, null);
+  const raw = [{ id: "b", wear_count: 4 }];
+  assert.equal(applyWearStats(raw, null), raw, "before the record loads, items pass through");
 });
 
 test("wornGroupOf: garments only, in her order", () => {
@@ -227,4 +229,25 @@ test("only listed files read outfit_logs directly; every wear-record reader goes
   assert.match(src("src/App.jsx"), /echoRecord, \{/, "the look echo reads the worn record");
   // A day's occasions are never a look's (owner, 2026-11-12).
   for (const f of files) assert.doesNotMatch(src(f), /occasions:\s*p\.occasions\b/, `${f} hands a look the day's occasions`);
+});
+
+// The stored wear_count / last_worn columns are an archive (2026-12-08): 252
+// of the 303 worn pieces disagreed with the calendar. Nothing may write them,
+// and no reader may fall back to them.
+test("nothing writes a piece's wear_count or last_worn; the overlay is the one source", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const files = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : /\.(js|jsx)$/.test(f) && files.push(p); } };
+  walk("src");
+  for (const f of files) {
+    const code = readFileSync(f, "utf8").split("\n").filter(l => !/^\s*(\/\/|\*)/.test(l) && !/costPerWear\(/.test(l)).join("\n");
+    if (f !== "src/features/wear/wearApi.js") {
+      assert.doesNotMatch(code, /\b(wear_count|last_worn)\s*:/, `${f} sets wear_count / last_worn — read them from applyWearStats`);
+    }
+    assert.doesNotMatch(code, /bumpWearCounts|unbumpWearCounts|setLastWornBulk/, `${f} writes the archived wear columns`);
+    assert.doesNotMatch(code, /\?\?\s*\(Number\(it\.wear_count\)/, `${f} falls back to the stored count`);
+  }
+  const sb = readFileSync("src/lib/supabase.js", "utf8");
+  assert.match(sb, /const \{ image, pending_sync, wear_count, last_worn, wear_rooms, wear_room_days, \.\.\.rest \} = item;/, "upsert must drop the overlay's wear fields");
 });

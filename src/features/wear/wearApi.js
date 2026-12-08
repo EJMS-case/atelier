@@ -153,63 +153,22 @@ export function wornLooks(plans = [], logs = []) {
 }
 
 /**
- * Overlay derived wear stats onto items so the existing metric helpers (which
- * read wear_count / last_worn) become accurate without signature changes. Items
- * with a real calendar/log record use the derived values; anything with no
- * record falls back to whatever was stored (covers pre-calendar legacy data).
+ * Overlay derived wear stats onto items so the metric helpers (which read
+ * wear_count / last_worn) read the wear record. The record is the only
+ * source: a piece with no calendar day or worn log reads 0 wears and never
+ * worn. The stored `wear_count` / `last_worn` columns are an archive nothing
+ * writes since 2026-12-08: they were a second copy that drifted (252 of the
+ * 303 worn pieces disagreed with the calendar), and the old fallback here let
+ * that copy speak for any piece the record had not seen.
+ * `stats` null means the record has not loaded yet: items pass through.
  */
 export function applyWearStats(items = [], stats = {}) {
+  if (!stats) return items || [];
   return (items || []).map(it => {
     const s = stats[it.id];
-    if (!s) return it;
+    if (!s) return { ...it, wear_count: 0, last_worn: null, wear_rooms: {}, wear_room_days: {} };
     return { ...it, wear_count: s.wears, last_worn: s.lastWorn, wear_rooms: s.rooms || {}, wear_room_days: s.roomDays || {} };
   });
-}
-
-/**
- * Increment wear_count by 1 for each id in the list. Uses PATCH per item —
- * slower but safer than an arbitrary-SQL RPC (no destructive op risk). These
- * calls fire-and-forget; failure never blocks the save.
- */
-export async function bumpWearCounts(itemIds = []) {
-  await Promise.all((itemIds || []).map(async (id) => {
-    try {
-      const res = await fetch(
-        `${SUPABASE_URL}/rest/v1/wardrobe_items?select=wear_count&id=eq.${id}`,
-        { headers: sbHeaders() },
-      );
-      if (!res.ok) return;
-      const rows = await res.json().catch(() => []);
-      const current = rows[0]?.wear_count || 0;
-      await fetch(
-        `${SUPABASE_URL}/rest/v1/wardrobe_items?id=eq.${id}`,
-        { method: "PATCH", headers: H(), body: JSON.stringify({ wear_count: current + 1 }) },
-      );
-    } catch (err) {
-      console.warn("[F6] bumpWearCount failed for", id, err);
-    }
-  }));
-}
-
-/** Decrement (for unlog). Floored at 0. */
-export async function unbumpWearCounts(itemIds = []) {
-  await Promise.all((itemIds || []).map(async (id) => {
-    try {
-      const res = await fetch(
-        `${SUPABASE_URL}/rest/v1/wardrobe_items?select=wear_count&id=eq.${id}`,
-        { headers: sbHeaders() },
-      );
-      if (!res.ok) return;
-      const rows = await res.json().catch(() => []);
-      const current = rows[0]?.wear_count || 0;
-      await fetch(
-        `${SUPABASE_URL}/rest/v1/wardrobe_items?id=eq.${id}`,
-        { method: "PATCH", headers: H(), body: JSON.stringify({ wear_count: Math.max(0, current - 1) }) },
-      );
-    } catch (err) {
-      console.warn("[F6] unbumpWearCount failed for", id, err);
-    }
-  }));
 }
 
 /**

@@ -210,7 +210,7 @@ export function computeFilterChips(items, wearStats = {}, activeKeys = null) {
     for (const it of items) {
       if (!t.match(it)) continue;
       owned++;
-      wears += wearStats?.[it.id]?.wears ?? (Number(it.wear_count) || 0);
+      wears += wearStats?.[it.id]?.wears ?? 0;
     }
     return { key, label: t.label, group: t.group, mode: GROUP_MODES[t.group] || "restrict", owned, wears, idx };
   });

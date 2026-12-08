@@ -271,11 +271,12 @@ test("most-worn types lead within their group; group order is preserved", () => 
     ["lower", "shoes", "upper"].indexOf(a) - ["lower", "shoes", "upper"].indexOf(b)));
 });
 
-test("wear stats fall back to the item's stored wear_count", () => {
-  const wornJeans = { ...jeans, wear_count: 7 };
-  const chips = computeFilterChips([wornJeans, skirtL3, heels], {});
+test("chip wears read the wear record, never the stored wear_count (an archive since 2026-12-08)", () => {
+  const wornJeans = { ...jeans, wear_count: 99 };
+  const chips = computeFilterChips([wornJeans, skirtL3, heels], { [jeans.id]: { wears: 7 } });
   const jeansChip = chips.find(c => c.key === "jeans");
   assert.equal(jeansChip.wears, 7);
+  assert.equal(computeFilterChips([wornJeans], {}).find(c => c.key === "jeans").wears, 0, "no record, no wears");
   assert.ok(chips.map(c => c.key).indexOf("jeans") < chips.map(c => c.key).indexOf("skirts"));
 });
 

@@ -62,7 +62,7 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
   // NOT the stored wear_count/last_worn cache (which froze when the user moved to
   // the calendar). Overlay the derived truth onto items so every metric below —
   // and the Look-Back card — reads accurate wears.
-  const wearItems = useMemo(() => applyWearStats(items, wearStats || {}), [items, wearStats]);
+  const wearItems = useMemo(() => applyWearStats(items, wearStats), [items, wearStats]);
 
   // Most worn, by the room she dressed for (Work — Work Dinner folded in —
   // Casual / Dinner; owner 2026-09-22 and 2026-10-04), garments only, in her
@@ -76,7 +76,7 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
   const wornSince = addDaysIso(todayIso, -ROTATION_DAYS);
   const wornByRoom = useMemo(() => {
     const record = Array.isArray(wardrobe) && wardrobe.length ? wardrobe : items;
-    return mostWornByRoom(applyWearStats(record, wearStats || {}), 8, { since: wornSince });
+    return mostWornByRoom(applyWearStats(record, wearStats), 8, { since: wornSince });
   }, [wardrobe, items, wearStats, wornSince]);
 
   // Today's weather bucket at the ACTIVE CLOSET's location (cached 6h by
