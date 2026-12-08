@@ -44,6 +44,7 @@ import { describeInspirationRead } from "../inspiration/inspirationApi.js";
 import { loadBrandFinds } from "../shopping/brandFinds.js";
 import { loadShoppingList, describeShoppingList } from "../shopping/shoppingList.js";
 import { loadTripMemory } from "../planner/tripMemory.js";
+import { wornLooks } from "../wear/wearApi.js";
 
 // The last verified gap analysis, saved cross-device by
 // features/shopping/gapAnalysis.js so every surface knows what her closet is
@@ -367,12 +368,13 @@ export async function learnedContext({ wardrobe = [], available = [], fingerprin
   if (cache && cache.key === key && Date.now() - cache.at < TTL_MS) return cache.value;
 
   const safe = (p) => p.catch(() => null);
-  const [fp, standing, lessons, favs, logs, lovedFb, disliked, edits, inspirations, trendBrief, finds, shoppingList, lastGaps, tripMemory] = await Promise.all([
+  const [fp, standing, lessons, favs, logs, plans, lovedFb, disliked, edits, inspirations, trendBrief, finds, shoppingList, lastGaps, tripMemory] = await Promise.all([
     safe(sb.fingerprintTextCached(fingerprintMax)),
     safe(loadStandingPreferences()),
     safe(loadChatLessons()),
     safe(sb.fetchFavorites()),
     safe(sb.fetchOutfitLogs()),
+    safe(sb.fetchAllPlans()),
     safe(sb.fetchLovedLooks()),
     safe(sb.fetchDislikedLooks()),
     safe(sb.fetchLookEdits()),
@@ -397,7 +399,9 @@ export async function learnedContext({ wardrobe = [], available = [], fingerprin
     .map(r => describeLookLine(resolveAgainst, r.item_ids || r.garment_ids, r.occasion))
     .filter(Boolean);
   const swapLessons = summarizeLookEdits(edits || [], resolveAgainst);
-  const occasionMemory = summarizeOccasionMemory({ logs: logs || [], lovedLooks: lovedFb || [], items: resolveAgainst });
+  // What she wears to each room reads the whole worn record — the calendar
+  // and the logs (wornLooks); the logs alone stop in August (2026-12-08).
+  const occasionMemory = summarizeOccasionMemory({ logs: wornLooks(plans || [], logs || []), lovedLooks: lovedFb || [], items: resolveAgainst });
   // Looks she assembled by hand in the builder (outfit_logs.source = 'builder',
   // migration 0036) — she chose every piece, so these outrank anything the
   // app generated as a statement of her taste.

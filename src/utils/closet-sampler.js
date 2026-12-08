@@ -6,7 +6,7 @@
 // repeats from the pool outright (step 3b), and each bucket is ordered
 // rarely-suggested-first (step 5) so lifetime heroes trail the inventory.
 
-import { normalizeOccasion, weatherMatches } from "../constants/taxonomy.js";
+import { normalizeOccasion, weatherMatches, isGarment } from "../constants/taxonomy.js";
 import { slotForItem, isCompleteSetItem, isHosieryItem, isBootItem, isSandalFormItem, isBlazerItem, classifierNotes, promptNotes, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, formalityOf, noteNamesOccasion, noteVetoesOccasion, lineWearsTo, readsAsOffice, workhorseAtDinner, OFFICE_GATED_ROOMS } from "./item-helpers.js";
 // The room vocabulary lives beside classifierNotes in item-helpers.js (it is
 // read by the stylist's LOOK FACTS and the trip packer too); re-exported so
@@ -16,6 +16,7 @@ import { buildFilterPredicate, matchesActiveOnly, activeIncludeTypes, FILTER_TYP
 import { familyKey } from "./rotation-tracker.js";
 import { effectiveColorFamily } from "../constants/color.js";
 import { namedExplicitly, matchesFreeText, resolveRequestedPieces } from "./free-text-match.js";
+import { pairInText } from "./wardrobe-coverage.js";
 
 /**
  * Seeded pseudo-random number generator (mulberry32).
@@ -293,7 +294,7 @@ export function sampleClosetItems({
   itemSuggestionCounts = {},
   recentlySuggestedItems = [],
   recencyRank = {},             // { itemId: looksAgo } — LRU backfill ordering
-  recentlyWornItems = [],       // F2 — items from outfit_logs in last 3 days
+  recentlyWornItems = [],       // F2 — pieces worn in the last 3 days (calendar + logs)
   feedbackScores = {},          // F2 — { itemId: signedSum } from look_feedback
   favoriteItemIds = [],         // hearted pieces (favorites table, type="piece")
   userId = "default",
@@ -316,8 +317,13 @@ export function sampleClosetItems({
   // it bypass active toggle exclusions (she clicked "No Jeans" on purpose)
   // or weather filters (jeans in a heatwave is still wrong). LITERAL name
   // matches (nameRescueIds) are the exception for weather — see step 3.
+  // A colour pairing ("Color-block Black + Brown") names colours, not pieces:
+  // the generous match would wave every black and brown piece past the room's
+  // softer gates (an evening piece into Work). It rescues nothing; the stylist
+  // is handed each side's pieces from the pool the room allows (2026-12-08,
+  // the same read resolveRequestedPieces makes for the panel).
   const freeTextOverrideIds = new Set(
-    freeTextRequest
+    freeTextRequest && !pairInText(freeTextRequest)
       ? items.filter(it => matchesFreeText(it, freeTextRequest)).map(it => it.id)
       : []
   );
@@ -655,8 +661,16 @@ export function sampleClosetItems({
   // plus a floor of the least-recently-used repeats per category, so three
   // distinct looks are still buildable while we rotate as hard as the pool
   // allows. Items the user explicitly named in the request are never dropped.
+  // What she WORE rotates out by garment only: she wears the same shoes,
+  // belts, jewellery and bags on purpose (owner, 2026-10-04, the reason Most
+  // worn skips them). The logs this read went quiet in August; once it read
+  // the calendar (2026-12-08) it would have rested her everyday studs and belt.
+  const wornGarmentIds = (() => {
+    const byId = new Map(items.map(it => [it.id, it]));
+    return (recentlyWornItems || []).filter(id => { const it = byId.get(id); return it && isGarment(it); });
+  })();
   const norepeatBlocked = new Set([
-    ...(recentlyWornItems || []),
+    ...wornGarmentIds,
     ...(recentlySuggestedItems || []),
   ]);
 

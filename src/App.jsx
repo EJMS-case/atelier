@@ -5,7 +5,7 @@ import { restoreScroll } from "./utils/restoreScroll.js";
 // only the small feedback helpers are imported statically here.
 import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/stylist/feedback.js";
 import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
-import { bumpWearCounts, unbumpWearCounts, deriveWearStats, applyWearStats } from "./features/wear/wearApi.js";
+import { bumpWearCounts, unbumpWearCounts, deriveWearStats, applyWearStats, lookHistory, wornLooks } from "./features/wear/wearApi.js";
 import { runRecutDrip } from "./features/images/recutDrip.js";
 import HomeView from "./features/home/HomeView.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -595,6 +595,19 @@ export default function App() {
   // (the wish read's "worn 14 times") comes from the wear record, never the
   // stored wear_count column, which drifted from it.
   const wardrobeWithWear = useMemo(() => applyWearStats(wardrobe, wearData.stats || {}), [wardrobe, wearData.stats]);
+  // What she has worn, calendar and logs alone, newest first — the record
+  // Style Me's occasion memory reads (lookHistory in wearApi).
+  const wornRecord = useMemo(
+    () => (wearData.plans || wearData.logs ? wornLooks(wearData.plans || [], wearData.logs || []) : []),
+    [wearData.plans, wearData.logs],
+  );
+  // The look echo reads every past look she saved, wore or hearted (owner,
+  // 2026-11-22): the worn record above plus the saved looks that carry no
+  // wear date. The logs alone missed every calendar day since August.
+  const echoRecord = useMemo(
+    () => [...wornRecord, ...(wearData.logs || []).filter(l => !l.date_worn)],
+    [wornRecord, wearData.logs],
+  );
 
   // ── MISC — the holding room ────────────────────────────────────────────────
   // Neither `wardrobe` nor `available` ever contains a Misc piece. This memo is
@@ -774,7 +787,10 @@ export default function App() {
     // without the user doing anything. Fully best-effort.
     const maybeRefreshFingerprint = async (logs, plans) => {
       if (!apiKey) return;
-      const count = (logs || []).length;
+      // The same list the read is built from and counts (lookHistory): a log
+      // count (72 rows, 10 since August) never caught up with the 369 looks
+      // the read had counted, so it never refreshed on its own.
+      const count = lookHistory(plans || [], logs || []).length;
       if (count < 5) return;
       try {
         const fp = await (fingerprintReadRef.current || sb.getStyleFingerprint().catch(() => null));
@@ -803,11 +819,12 @@ export default function App() {
       setFavorites(favs || []);
 
       const cutoff = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+      // The calendar is the worn record (lookHistory); the logs alone held
+      // ten looks from August to December, so this anti-repeat had been
+      // reading nothing (2026-12-08 sweep).
       const wornIds = new Set();
-      (logs || []).forEach(log => {
-        if (log.date_worn && log.date_worn >= cutoff) {
-          (log.garment_ids || []).forEach(id => wornIds.add(id));
-        }
+      wornLooks(plans || [], logs || []).forEach(look => {
+        if (look.date_worn >= cutoff) look.garment_ids.forEach(id => wornIds.add(id));
       });
       setRecentlyWornItems([...wornIds]);
 
@@ -1444,7 +1461,7 @@ export default function App() {
         { wardrobe, feedbackScores, recentlyWornItems, onLook, onProgress, inspirationVibes, inspirations, styleFingerprint: fingerprintText, lovedLooks, dislikedLooks, lookEdits,
           // Occasion memory inputs (roadmap A4) — raw rows already in state,
           // summarized to text lines inside generateOutfit (occasionMemory.js).
-          outfitLogs: wearData.logs || [], lovedFeedback,
+          outfitLogs: wearData.logs || [], wornRecord, lovedFeedback,
           // Hearted pieces — a tiny within-band sampler tiebreaker (see closet-sampler.js).
           favoriteItemIds: favorites.filter(f => f.type === "piece").map(f => f.reference_id),
           count }
@@ -2650,7 +2667,7 @@ export default function App() {
           )}
           {outfits && outfits.map((look, i) => (
             <LookCard key={look._uid || `${i}:${(look.items || []).map(it => (typeof it === "object" ? it.id : it)).join(",")}`} look={look} wardrobe={wardrobe}
-              echo={echoLine(lookEcho((look.items || []).map(it => (typeof it === "object" ? it.id : it)), wearData.logs, { byId: wardrobeById, hearted: heartedLookIds }))}
+              echo={echoLine(lookEcho((look.items || []).map(it => (typeof it === "object" ? it.id : it)), echoRecord, { byId: wardrobeById, hearted: heartedLookIds }))}
               onEditItem={handleEditItemCard}
               onEditInBuilder={(lk) => {
                 const ids = (lk.items || []).map(it => typeof it === "object" ? it.id : it);
@@ -2979,12 +2996,12 @@ export default function App() {
 
       {/* ── INSIGHTS ── */}
       {view === "insights" && (
-        <StyleInsightsView items={availableWithWear} wardrobe={wardrobe} apiKey={apiKey} onBack={() => setView("home")}/>
+        <StyleInsightsView items={availableWithWear} wardrobe={wardrobe} plans={wearData.plans} logs={wearData.logs} apiKey={apiKey} onBack={() => setView("home")}/>
       )}
 
       {/* ── SHOPPING ── */}
       {view === "shop" && (
-        <ShoppingView items={available} wardrobe={wardrobeWithWear} logs={wearData.logs || []} apiKey={apiKey} onBack={() => setView("home")}
+        <ShoppingView items={available} wardrobe={wardrobeWithWear} logs={wornRecord} apiKey={apiKey} onBack={() => setView("home")}
           pendingWish={pendingWish} onPendingWishConsumed={() => setPendingWish(null)}
           onAddWishToCloset={(w) => {
             setAddSeed({ wishId: w.id, name: w.text, brand: w.brand, price: w.price, category: w.category, image: w.image });
@@ -3022,7 +3039,7 @@ export default function App() {
           styleFingerprint={styleFingerprint}
           setStyleFingerprint={setStyleFingerprint}
           lovedLooks={lovedLooks}
-          logCount={wearData.logs ? wearData.logs.length : null}
+          logCount={wearData.logs ? lookHistory(wearData.plans || [], wearData.logs).length : null}
           onBack={() => setView("home")}
           onEditItem={(item) => { setEditItem(item); setEditReturnView("profile"); setView("edit"); }}
           onNavigate={setView}

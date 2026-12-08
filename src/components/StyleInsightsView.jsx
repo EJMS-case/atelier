@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { s, si } from "../ui/styles.js";
-import { sb } from "../lib/supabase.js";
+import { wornLooks } from "../features/wear/wearApi.js";
 import { streamStyleProfile, colorHex } from "../lib/ai/stylist.js";
 // STYLING_CATEGORY_ORDER: insights never names the "Misc" holding room (its
 // items are stripped upstream, so the row would always read zero anyway).
@@ -47,12 +47,14 @@ function analyzeWardrobe(items, outfitLogs) {
   });
   results.colorPairs = Object.entries(pairMap).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([pair, count]) => ({ pair, count }));
   results.signaturePairs = results.colorPairs.filter(p => p.count >= 3);
-  const wearCounts = {};
-  outfitLogs.forEach(log => { (log.garment_ids || []).forEach(id => { wearCounts[id] = (wearCounts[id] || 0) + 1; }); });
-  results.wardrobeAnchors = Object.entries(wearCounts).filter(([, c]) => c >= 5).sort((a, b) => b[1] - a[1])
-    // Anchors are pieces she styles — swim, gym and lounge never anchor a
-    // wardrobe (same eligibility as Home's Most worn).
-    .map(([id, count]) => ({ item: byId.get(id), count })).filter(a => a.item && isEverydayGarment(a.item));
+  // Anchors read the same wear count every surface does (deriveWearStats,
+  // applied by App): distinct days worn, calendar and logs alike. Swim, gym
+  // and lounge never anchor a wardrobe (same eligibility as Home's Most worn).
+  results.wardrobeAnchors = items
+    .filter(it => isEverydayGarment(it) && (Number(it.wear_count) || 0) >= 5)
+    .sort((a, b) => (Number(b.wear_count) || 0) - (Number(a.wear_count) || 0))
+    .slice(0, 8)
+    .map(it => ({ item: it, count: Number(it.wear_count) }));
   results.totalOutfits = outfitLogs.length;
   return results;
 }
@@ -61,7 +63,7 @@ function analyzeWardrobe(items, outfitLogs) {
 // `items` is what she can wear now (the counts, the anchors, the underused
 // piece); `wardrobe` is everything she owns, so a worn look that holds a piece
 // now in the other closet still resolves in the profile prompt (a record).
-export default function StyleInsightsView({ items, wardrobe, apiKey, onBack }) {
+export default function StyleInsightsView({ items, wardrobe, plans, logs, apiKey, onBack }) {
   const [loading, setLoading] = useState(true);
   const [analysis, setAnalysis] = useState(null);
   const [outfitLogs, setOutfitLogs] = useState([]);
@@ -76,17 +78,16 @@ export default function StyleInsightsView({ items, wardrobe, apiKey, onBack }) {
   const dismiss = (key) => { const next = [...dismissed, key]; setDismissed(next); saveInsightsDismissed(next); };
   const isDismissed = (key) => dismissed.includes(key);
 
+  // The worn record is the calendar plus the legacy logs (wornLooks), the
+  // same record Home's numbers read; App has it loaded already. Until it
+  // lands, stay on the spinner rather than read an empty history.
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const logs = await sb.fetchOutfitLogs().catch(() => []);
-      if (cancelled) return;
-      setOutfitLogs(logs);
-      setAnalysis(analyzeWardrobe(items, logs));
-      setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [items]);
+    if (!plans && !logs) return;
+    const record = wornLooks(plans || [], logs || []);
+    setOutfitLogs(record);
+    setAnalysis(analyzeWardrobe(items, record));
+    setLoading(false);
+  }, [items, plans, logs]);
 
   const handleGenerateProfile = () => {
     if (!apiKey) { setLocalErr("Add your Anthropic API key in Settings."); return; }

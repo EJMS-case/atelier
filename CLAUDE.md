@@ -294,6 +294,15 @@ Conventions worth knowing:
   few hours and went back on her call; the background run hides the wait); a
   surface that shows its card binds to the run first (`canvasKey`), so a
   card never appears over a different look.
+- **Her worn record is the calendar plus the logs, read through
+  `lookHistory` / `wornLooks` (`features/wear/wearApi.js`)** — every planner
+  look with its OWN tags, a pin and its log for the same day counted once.
+  `outfit_logs` alone stopped being the record in August (10 looks from
+  August to December against ~70 calendar days); reading it alone froze the
+  fingerprint's auto-refresh, emptied Style Me's 3-day anti-repeat and its
+  occasion memory, and aged Style Insights (2026-12-08 sweep). `outfit_logs`
+  is still the table of SAVED looks (hearts, the builder, Saved) — read it
+  directly only for that.
 - **A long AI call runs in `src/lib/backgroundRun.js`, never in a screen's
   state.** `startRun(key, task)` once, `useRun(key)` anywhere; the last
   result persists per device. A run she can navigate away from and lose is

@@ -38,7 +38,7 @@ export function describeWearRooms(logs, { days = 120, now = new Date() } = {}) {
  * @param {Object[]} p.available   - what she can pick from now — the Complete-a-Look picker's pool
  * @param {string}   p.mode        - "gap" | "complete"
  * @param {string[]} p.selectedIds
- * @param {Object[]} p.logs        - outfit logs App already holds
+ * @param {Object[]} p.logs        - what she has worn (wornLooks: calendar + logs), App holds it
  */
 export async function runShoppingAnalysis({ wardrobe = [], available = [], apiKey, mode = "gap", selectedIds = [], logs = [] }) {
   // Everything the app has learned about her (features/stylist/learning.js)

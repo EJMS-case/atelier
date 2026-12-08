@@ -15,6 +15,7 @@ import { anthropicFetch } from "../../lib/ai/toolUse.js";
 import { asArray } from "../../lib/multitag.js";
 import { MODEL_STANDARD } from "../../constants/models.js";
 import { summarizeLookEdits } from "./lookEdits.js";
+import { lookHistory } from "../wear/wearApi.js";
 
 // Compact one-line representation of an outfit. Resolves garment_ids to the
 // minimum metadata Claude needs to spot patterns: category, color, brand,
@@ -56,32 +57,24 @@ export async function generateStyleFingerprint({ items, logs = [], plans = [], e
   const itemMap = {};
   (items || []).forEach(it => { itemMap[it.id] = it; });
 
-  // Combine logs + plans, dedupe by date+items signature so a worn outfit
-  // that also lives on the calendar isn't double-counted in the pattern math.
-  const seen = new Set();
-  const rows = [];
-  const push = (r, dateField) => {
-    const idsKey = (r.garment_ids || r.items || []).slice().sort().join(",");
-    const date = r[dateField];
-    const key = `${date || ""}|${idsKey}`;
-    if (idsKey && !seen.has(key)) {
-      seen.add(key);
-      const occList = asArray(r.occasions).length ? asArray(r.occasions) : asArray(r.occasion);
-      const wxList  = asArray(r.weathers).length  ? asArray(r.weathers)  : asArray(r.weather);
-      rows.push({
-        date,
-        // Join multi-tagged contexts with "+" so the AI sees "Work+Travel"
-        // as one cross-context outfit (vs two duplicates).
-        occasionLabel: occList.join("+"),
-        weatherLabel:  wxList.join("+"),
-        garment_ids:   r.garment_ids || r.items || [],
-        // A look she assembled by hand outranks a generated one as taste.
-        built: r.source === "builder",
-      });
-    }
-  };
-  logs.forEach(l  => push(l, "date_worn"));
-  plans.forEach(p => push(p, "date"));
+  // Logs + every planner look, each with its own tags, a pin and its log for
+  // the same day and pieces once — lookHistory, the same list App counts to
+  // decide when this read is stale (a log-only count never caught up with
+  // `source_count`, so the read only refreshed by hand, 2026-12-08 sweep).
+  const rows = lookHistory(plans, logs).map(r => {
+    const occList = r.occasions.length ? r.occasions : asArray(r.occasion);
+    const wxList  = r.weathers.length  ? r.weathers  : asArray(r.weather);
+    return {
+      date: r.date_worn,
+      // Join multi-tagged contexts with "+" so the AI sees "Work+Travel"
+      // as one cross-context outfit (vs two duplicates).
+      occasionLabel: occList.join("+"),
+      weatherLabel:  wxList.join("+"),
+      garment_ids:   r.garment_ids,
+      // A look she assembled by hand outranks a generated one as taste.
+      built: r.source === "builder",
+    };
+  });
 
   const lines = rows.map(r => compactOutfit(r, itemMap)).filter(Boolean);
   if (lines.length < 5) {
@@ -135,7 +128,9 @@ ${lines.join("\n")}${editsSection}${lessonsSection}`;
 
   return {
     text,
-    source_count: lines.length,
+    // The history it read, as App counts it (lookHistory), so the stale
+    // check compares like with like.
+    source_count: rows.length,
     generated_at: new Date().toISOString(),
   };
 }
