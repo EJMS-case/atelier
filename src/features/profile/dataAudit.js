@@ -12,7 +12,7 @@
 
 import { TAXONOMY, MISC_CATEGORY, getSubcatL2 } from "../../constants/taxonomy.js";
 import { effectiveColorFamily } from "../../constants/color.js";
-import { CURATED_NOTES_MAX, getSleeveType, readKnitWeight, formalityOf } from "../../utils/item-helpers.js";
+import { CURATED_NOTES_MAX, getSleeveType, readKnitWeight, formalityFiled } from "../../utils/item-helpers.js";
 
 // Categories where a missing material genuinely blinds texture reasoning.
 // Shoes/Bags/Accessories often carry material in the name ("Leather Tote"),
@@ -63,7 +63,7 @@ export function auditItem(it) {
   // readKnitWeight, not the raw tag: her own words ("light knit", "for
   // winter") already tell the app the weight, and the app reads them.
   if (it.category === "Knits" && it.subcategory === "Cardigans" && !readKnitWeight(it).weight) issues.push("knit_weight_missing");
-  if (formalityOf(it) == null) issues.push("formality_missing");
+  if (formalityFiled(it) == null) issues.push("formality_missing");
   // A stylist_line resolves long notes: classifiers and prompts read the
   // line, the copy stays for display/search/vision (migration 0018).
   const hasLine = !!String(it.stylist_line || "").trim();

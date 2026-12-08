@@ -4,7 +4,7 @@ import { CATEGORY_ORDER, MISC_CATEGORY, TAXONOMY, getL3Options, getSubcatL2, PAT
 import ClearableInput from "./ClearableInput.jsx";
 import { DEFAULT_CLOSET_ID, SEED_CLOSETS } from "../features/closet/closets.js";
 import { costPerWear } from "../features/wear/wearApi.js";
-import { readKnitWeight, KNIT_WEIGHTS, CURATED_NOTES_MAX, notesBeyondLine, formalityOf, FORMALITY_SCALE } from "../utils/item-helpers.js";
+import { readKnitWeight, KNIT_WEIGHTS, CURATED_NOTES_MAX, notesBeyondLine, formalityFiled, formalityFromLine, FORMALITY_SCALE } from "../utils/item-helpers.js";
 import { stripBackground } from "../lib/bgRemoval.js";
 import { imageToBase64, trimTransparentBorders, compressImage, PHOTO_MAX_DIM } from "../utils/images.js";
 import ItemWearHistory from "./ItemWearHistory.jsx";
@@ -21,7 +21,7 @@ export default function EditItemView({ item, wardrobe, closets, onSave, onDelete
     knit_weight: item.knit_weight || "",
     knit_fit: item.knit_fit || "",
     // Her filed formality as a number, or null — never "" (a smallint column).
-    formality: formalityOf(item),
+    formality: formalityFiled(item),
     price_paid: item.price_paid ?? null,
     has_bg: item.has_bg,
     is_trimmed: item.is_trimmed,
@@ -138,6 +138,10 @@ export default function EditItemView({ item, wardrobe, closets, onSave, onDelete
       setBgError(e.message || "Background removal failed.");
     }
   };
+
+  // What the stylist reads while the piece is unfiled: her line as she is
+  // typing it, the same reader every styling surface uses.
+  const lineRead = formalityFromLine({ ...item, ...form, formality: null });
 
   return (
     <div style={s.page}>
@@ -383,13 +387,18 @@ export default function EditItemView({ item, wardrobe, closets, onSave, onDelete
           <div style={s.fieldLabel}>Formality</div>
           <select style={{...s.select,width:"100%"}} value={form.formality ?? ""}
             onChange={e=>setForm(f=>({...f,formality:e.target.value === "" ? null : Number(e.target.value)}))}>
-            <option value="">— not filed (the stylist reads it as unknown) —</option>
+            <option value="">{lineRead ? `— not filed (the stylist reads ${lineRead.value} from your line) —` : "— not filed (the stylist reads it as unknown) —"}</option>
             {FORMALITY_SCALE.map(([v,label])=><option key={v} value={v}>{v} · {label}</option>)}
           </select>
           {/* One number, and some pieces cross rooms (owner, 2026-10-10: "what
               do I do when something is good for work and elevated casual?").
               The line carries the rest: every formality reader yields to a
               room the line names (lineWearsTo). */}
+          {formalityFiled(form) == null && lineRead && (
+            <div style={{fontSize:11,color:"var(--color-text-muted)",marginTop:5,lineHeight:1.45}}>
+              ✦ Until you file it, Atelier reads {lineRead.value} · {FORMALITY_SCALE.find(([v]) => v === lineRead.value)?.[1]} — {lineRead.why}.
+            </div>
+          )}
           <div style={{fontSize:11,color:"var(--color-text-muted)",marginTop:5,lineHeight:1.45}}>
             Goes to more than one room? File the dressier one and name every room in the stylist line — "work or elevated casual". The stylist goes by your line.
           </div>

@@ -163,3 +163,28 @@ test("a bare shared name keeps both, and the read-back tells them apart by colou
   assert.deepEqual(resolveRequestedPieces(wide, '"Wide-leg Pants"').pieces.map(p => p.id).sort(), ["wl-black", "wl-navy"]);
   assert.deepEqual(resolveRequestedPieces(wide, 'Black Theory "Wide-leg Pants"').pieces.map(p => p.id), ["wl-black"]);
 });
+
+// Owner, 2026-12-08: "Can the app read what's in style notes for now?" — an
+// unfiled piece takes its line's dressiest room; a filed number always wins.
+test("formalityOf: filed wins; unfiled reads the line's dressiest room; no room word stays unknown", async () => {
+  const { formalityOf, formalityFiled, formalityFromLine, lineWearsTo } = await import("../src/utils/item-helpers.js");
+  const piece = (stylist_line, extra = {}) => ({ id: Math.random().toString(36), category: "Tops", subcategory: "Blouses", name: "Blouse", stylist_line, ...extra });
+  assert.equal(formalityOf(piece("work, dinners, travel; fall, winter")), 5, "work is the dressiest room named");
+  assert.equal(formalityOf(piece("casual, brunch")), 3);
+  assert.equal(formalityOf(piece("dinners, date night")), 4);
+  assert.equal(formalityOf(piece("evening, dinners, cocktail, work")), 7, "cocktail is the dressier step");
+  assert.equal(formalityOf(piece("not for work; weekends")), 3, "a veto is not a room");
+  assert.equal(formalityOf(piece("black crepe blouse with a v-neck")), null, "no room named: unknown, never a guess");
+  assert.equal(formalityOf(piece("work", { formality: 4 })), 4, "a filed number wins");
+  assert.equal(formalityFiled(piece("work")), null, "the filing screens still see it unfiled");
+  assert.equal(formalityOf(piece("sweatshirt", { category: "Loungewear" })), 2, "a category she filed says it");
+  assert.equal(formalityOf(piece("gown, black tie only", { category: "Occasionwear" })), 8);
+  assert.match(formalityFromLine(piece("work, dinners")).why, /your line names .*work/);
+  // "Any occasion" is anywhere, not the Occasion room (2026-12-08: a chunky
+  // sweater and a denim shirt read as Occasion pieces).
+  assert.equal(lineWearsTo(piece("heavy knit, any occasion; winter"), "Occasion"), false);
+  assert.equal(lineWearsTo(piece("good for all weather and occasions"), "Occasion"), false);
+  assert.equal(lineWearsTo(piece("elegant pleating for any season or occasion"), "Occasion"), false);
+  assert.equal(lineWearsTo(piece("for formal occasions only"), "Occasion"), true);
+  assert.equal(formalityOf(piece("heavy knit, any occasion; winter")), null);
+});

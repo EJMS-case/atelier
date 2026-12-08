@@ -12,7 +12,7 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { s, ss } from "./ui/styles.js";
 import { icons, Icon } from "./ui/icons.jsx";
 import { SET_TAGS, STYLE_ME_OCCASIONS, subcatMatches, MISC_CATEGORY, countCloset } from "./constants/taxonomy.js";
-import { defaultSortComparator, matchesColorFilter, mergeItems, slotForItem, formalityOf, onFormalityScale, FORMALITY_SCALE, pieceKindLine } from "./utils/item-helpers.js";
+import { defaultSortComparator, matchesColorFilter, mergeItems, slotForItem, formalityFiled, formalityFromLine, onFormalityScale, FORMALITY_SCALE, pieceKindLine } from "./utils/item-helpers.js";
 import { computeFilterChips } from "./utils/style-filters.js";
 import { resolveRequestedPieces, requestForPiece } from "./utils/free-text-match.js";
 import RequestReadBack from "./features/stylist/RequestReadBack.jsx";
@@ -1225,7 +1225,7 @@ export default function App() {
     const value = onFormalityScale(proposed);
     if (ids.length === 0 || moveBusy || value == null) return;
     const idSet = new Set(ids);
-    const prevById = new Map(items.filter(it => idSet.has(it.id)).map(it => [it.id, formalityOf(it)]));
+    const prevById = new Map(items.filter(it => idSet.has(it.id)).map(it => [it.id, formalityFiled(it)]));
     const filed = items.map(it => idSet.has(it.id) ? { ...it, formality: value } : it);
     setMoveBusy(true);
     persistItems(filed);
@@ -1918,9 +1918,11 @@ export default function App() {
           <div style={s.cardCat}>{pieceKindLine(item)}</div>
           <div style={s.cardName}>{item.name}</div>
           {/* Where the piece is filed, so a shelf's gaps show while she selects. */}
-          {(() => { const f = formalityOf(item); return (
+          {(() => { const f = formalityFiled(item); return (
             <div style={{ fontSize: 10, color: f == null ? "var(--color-accent-strong)" : "var(--color-text-muted)", marginTop: 2 }}>
-              {f == null ? "formality not filed" : `formality ${f} · ${FORMALITY_SCALE.find(([v]) => v === f)?.[1] || ""}`}
+              {f == null
+                ? (formalityFromLine(item) ? `formality not filed · reads ${formalityFromLine(item).value} from your line` : "formality not filed")
+                : `formality ${f} · ${FORMALITY_SCALE.find(([v]) => v === f)?.[1] || ""}`}
             </div>
           ); })()}
         </div>
@@ -1932,7 +1934,7 @@ export default function App() {
   // unfiled" read it, so a category chip + one tap selects a whole shelf.
   const closetFilterActive = !!(closetSearch.trim() || activeFilters.category?.length || activeFilters.subcategory?.length || activeFilters.color?.length || activeFilters.brand?.length || activeFilters.sets || activeFilters.lastWorn);
   const shownForSelect = isSetView ? [] : filtered;
-  const unfiledShown = shownForSelect.filter(it => formalityOf(it) == null);
+  const unfiledShown = shownForSelect.filter(it => formalityFiled(it) == null);
   const starredShown = starKey ? shownForSelect.filter(it => starredHere.has(it.id)) : [];
 
   return (

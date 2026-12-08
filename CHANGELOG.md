@@ -2,6 +2,32 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Formality reads your stylist line until you file it — 2026-12-08
+
+### Why
+
+Owner: *"It will take me some time to edit every wardrobe piece for formality. Can the app read what's in style notes for now?? How do we ensure this doesn't happen again."* Live: 302 pieces have no formality filed, 207 of them garments. Until now an unfiled piece read as *unknown*, so every gate that compares formality to a room skipped it. A work-only blouse could be offered for a Casual Saturday, and Occasion's formality floor never saw it.
+
+### Changed
+
+- `formalityFromLine(item)` in `item-helpers.js` derives a step from what she already wrote. It uses the rooms her line names, read by `lineWearsTo`, the one room reader, and takes the dressiest of them: Work 5, Dinner 4, Casual 3, and so on. If the line names no room, a category that states its own formality is used (Athleisure, Loungewear, Occasionwear; black tie reads 8). It returns the value and the words it rests on.
+- `formalityOf` = what she filed ?? what her line says ?? unknown. Every styling gate inherits it without edits.
+- `formalityFiled(item)` is the raw column, for the screens that FILE it: Edit, Bulk Add, the closet's *Select unfiled*, undo, the photo-read proposal, the data audit, and the stylist-line backfill. A derived value never pre-fills a select or hides a piece from "unfiled".
+- Edit shows the read: *"✦ Until you file it, Atelier reads 5 · business casual — your line names work."* The closet card says *"formality not filed · reads 5 from your line"*.
+- Fixed, same family: "good for any occasion" / "all events" no longer reads as naming the Occasion room (`noteNamesOccasion`).
+
+### Live effect
+
+Of 207 unfiled garments, 76 now read a step: 40 at 5, 7 at 4, 6 at 3, 12 at 2, 7 at 1, 4 at 7. Across all pieces, 91 of 302 are read. The other 131 garments name no room and stay unknown, as before. Filing them is still the fix; the Edit hint shows what Atelier assumes in the meantime.
+
+### How this doesn't happen again
+
+The class it belongs to is "a designed field empty, and a gate silently skipping it". The derivation now reads her words through the one room reader, so a new room word reaches formality automatically. `test:recap-data` still fails a raw `.formality` read in any file, and `room-words.test` holds both the derivation and the line-over-category precedence.
+
+### Downstream
+
+Efficiency: a WeakMap cache per item object; no network, no tokens. Effectiveness: the sampler, packer, trip gates, LOOK FACTS and `readsAsOffice` all read the derived step. That makes work-only pieces stay out of Casual and Dinner unless the line names those rooms, which is the same treatment a filed f5 gets. Speed: unchanged. Education: the Edit hint shows her exactly what Atelier believes about each unfiled piece, so filing it corrects a visible assumption rather than an invisible one.
+
 ## [Unreleased] — The trend brief says "researched" only when it was — 2026-12-08
 
 ### Why
