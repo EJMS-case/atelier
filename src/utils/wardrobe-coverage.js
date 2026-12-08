@@ -278,8 +278,7 @@ function textCoversCombo(text, combo) {
  * Returns { label, a: { label, items }, b: { label, items } }.
  */
 export function pairingInRequest(text, pool) {
-  if (!text || !String(text).includes("+")) return null;
-  const combo = FASHION_COMBOS.find(c => textCoversCombo(text, c));
+  const combo = pairInText(text);
   if (!combo) return null;
   const eligible = (pool || []).filter(comboEligible);
   return {
@@ -287,6 +286,46 @@ export function pairingInRequest(text, pool) {
     a: { label: combo.a.label, items: eligible.filter(it => matchesComboSide(it, combo.a)) },
     b: { label: combo.b.label, items: eligible.filter(it => matchesComboSide(it, combo.b)) },
   };
+}
+
+// The two sides of a colour pairing a request names, or null. A library
+// pairing first (its shade vocabulary is the sharpest read); otherwise any
+// two colours she typed either side of a "+" — "Black + Brown" is no library
+// pairing (Black + Espresso is), and until 2026-12-08 it read as no pairing
+// at all, so the piece matcher took the colour words as a description of
+// garments and offered her five pieces (owner: "I have a lot of black and a
+// lot of brown pieces"). A side is a library label, else a family name (every
+// brown, from espresso to cognac), else a family's shade name.
+const FAMILY_WORDS = (() => {
+  const words = [];
+  for (const f of COLOR_FAMILIES) {
+    words.push([f.name.toLowerCase(), { family: f.name, label: f.name }]);
+    for (const sh of f.shades || []) {
+      if (sh.name.toLowerCase() === f.name.toLowerCase()) continue;
+      words.push([sh.name.toLowerCase(), { family: f.name, label: sh.name }]);
+    }
+  }
+  return words.sort((a, b) => b[0].length - a[0].length);
+})();
+// Colour words are letters and spaces only, so the word needs no escaping.
+const wordIn = (word, t) => new RegExp(`(^|[^a-z])${word}([^a-z]|$)`).test(t);
+function sideInText(text) {
+  const t = String(text || "").toLowerCase();
+  const label = SIDE_BY_LABEL.find(([l]) => wordIn(l, t));
+  if (label) return label[1];
+  const fam = FAMILY_WORDS.find(([w]) => wordIn(w, t));
+  return fam ? fam[1] : null;
+}
+export function pairInText(text) {
+  if (!text || !String(text).includes("+")) return null;
+  const combo = FASHION_COMBOS.find(c => textCoversCombo(text, c));
+  if (combo) return combo;
+  const sides = String(text).split("+");
+  if (sides.length !== 2) return null;
+  const a = sideInText(sides[0]);
+  const b = sideInText(sides[1]);
+  if (!a || !b || a.label === b.label) return null;
+  return { a, b };
 }
 
 /**
