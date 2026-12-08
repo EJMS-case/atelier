@@ -1614,7 +1614,10 @@ function coerceLooksShapeLogged(input) {
  * @param {Object} params
  * @param {string}    params.apiKey
  * @param {string}    params.staticPreamble - stable rules/method block (prompt-cached)
- * @param {string}    params.dynamicBody    - request-specific body (occasion, weather, inventory)
+ * @param {string}    [params.inventoryText] - the room's inventory, fixed for one occasion + weather;
+ *   sent before the request with the contact sheets and cached with them
+ * @param {string}    params.dynamicBody    - request-specific body (occasion, weather, this tap's rotation)
+ * @param {string[]}  [params.restShortIds] - W-IDs sitting out this tap (the timing row counts uses)
  * @param {string}    [params.prompt]       - legacy fallback: full combined prompt
  * @param {Object}    params.idMap          - short ID → real ID
  * @param {Object[]}  params.allItems       - full closet for resolution
@@ -1662,6 +1665,9 @@ export async function generateValidatedLooks(params) {
       sheets: contactSheets.length,
       sheetMs,
       attempts: trace.attempts,
+      // Pieces a shipped look used while sitting out this tap: the rotation
+      // is a request line now, not a removal, so repetition is measured.
+      rested: trace.rested ?? null,
       totalMs: Date.now() - started,
       outcome: trace.outcome,
     }, "timing");
@@ -1674,7 +1680,9 @@ export async function generateValidatedLooks(params) {
 async function runValidatedLooks({
   apiKey,
   staticPreamble,
+  inventoryText = "",
   dynamicBody,
+  restShortIds = [],
   idMap,
   allItems,
   activeExclusions = [],
@@ -1705,8 +1713,10 @@ async function runValidatedLooks({
   // `how` names the exit for the timing row: "ok" for a clean pass, or the
   // salvage step that made the looks shippable.
   const completionCtx = { activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds, trendText };
+  const restingShort = new Set(restShortIds);
   const ship = (p, how = "ok") => {
     trace.outcome = how;
+    trace.rested = (p?.looks || []).reduce((n, l) => n + (l.items || []).filter(i => restingShort.has(typeof i === "object" ? i.id : i)).length, 0);
     const completed = completeOfficeCoverage(p, idMap, allItems, completionCtx);
     if (completed) {
       console.warn("[Atelier Validator] Office-coverage completion — added a layer over a short-sleeve/sleeveless top at the office.");
@@ -1748,7 +1758,9 @@ async function runValidatedLooks({
       const slotHints = [];
       for (const [slotType, label] of SLOT_HINT_LABELS) {
         if (!lastFailures.some(f => f.hard && f.type === slotType)) continue;
-        const ids = eligibleShortIdsForSlot(slotType, idMap, allItems, { occasionSlots, weather, activeExclusions }).slice(0, 10);
+        const all = eligibleShortIdsForSlot(slotType, idMap, allItems, { occasionSlots, weather, activeExclusions });
+        const fresh = all.filter(id => !restingShort.has(id));
+        const ids = (fresh.length ? fresh : all).slice(0, 10);
         if (ids.length > 0) {
           slotHints.push(`These ${label} ARE in the inventory and acceptable for this occasion and weather — pick exactly ONE per look: ${ids.join(", ")}.`);
         }
@@ -1757,8 +1769,13 @@ async function runValidatedLooks({
       dynamicText += `${prefix}\n\n⚠️ RETRY ${attempt}/${MAX_RETRIES} — your previous response failed validation:\n${failureList}${slotHintBlock}\n\nPlease fix these specific issues and regenerate. Respond with the corrected JSON only.`;
     }
 
-    // Build message content — always an array. Cache the static preamble so
-    // retries + back-to-back generations reuse the same prefix.
+    // Build message content — always an array, in cache order:
+    //   preamble (breakpoint 1: the same for every tap)
+    //   inventory + contact sheets (breakpoint 2: the same for every tap in
+    //     one room and weather — closet-sampler's `stable`)
+    //   the request (uncached: her words, this tap's rotation, the seed).
+    // Before 2026-12-08 the inventory rode the request, reshuffled per tap,
+    // and a tap paid ~31k uncached tokens (open item 2.2).
     const messageContent = [];
     if (staticPreamble) {
       messageContent.push({
@@ -1767,7 +1784,8 @@ async function runValidatedLooks({
         cache_control: { type: "ephemeral" },
       });
     }
-    messageContent.push({ type: "text", text: dynamicText });
+    const inventoryBlocks = [];
+    if (inventoryText) inventoryBlocks.push({ type: "text", text: inventoryText });
     // Contact sheets are heavy (~1.5K vision tokens each, often 2–3 sheets per
     // closet). They give the model real color / texture / silhouette context
     // on attempt 0; on retries the failure list is a text correction and the
@@ -1775,7 +1793,7 @@ async function runValidatedLooks({
     // changing the kind of fix the retry needs.
     if (attempt === 0 && contactSheets.length > 0) {
       for (const dataUri of contactSheets) {
-        messageContent.push({
+        inventoryBlocks.push({
           type: "image",
           source: {
             type: "base64",
@@ -1784,11 +1802,16 @@ async function runValidatedLooks({
           },
         });
       }
-      messageContent.push({
+      inventoryBlocks.push({
         type: "text",
         text: "The contact sheet images above show every wardrobe item as a labeled thumbnail. Each ID (W001, W002…) matches the text inventory. USE THESE VISUALS to assess actual colors, textures, patterns, fabric weight, and silhouette when selecting items and building looks. Trust what you SEE in the photos over the text descriptions when they conflict.",
       });
     }
+    if (inventoryBlocks.length) {
+      inventoryBlocks[inventoryBlocks.length - 1] = { ...inventoryBlocks[inventoryBlocks.length - 1], cache_control: { type: "ephemeral" } };
+      messageContent.push(...inventoryBlocks);
+    }
+    messageContent.push({ type: "text", text: dynamicText });
 
     // Tool-use call — Claude is forced to invoke LooksTool, response arrives
     // as a single tool_use content block with `input` matching the schema.

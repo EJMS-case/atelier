@@ -2,6 +2,34 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Style Me's closet list is cached between taps — 2026-12-08
+
+### Why
+
+Open item 2.2, now approved by the owner ("Do 3 then 2 then 1"). Over 30 days (212 taps), a tap sent about 31k uncached input tokens and read only about 6k from cache. First token took 7.2 s at the median and a whole tap took 12.6 s. 174 of the 212 taps came within 5 minutes of a tap for the same occasion and weather, so the same closet was being re-sent. It could not be cached, because the sampler reshuffled the list, dropped recently shown pieces and renumbered every W-ID on every tap: variety rode on list order.
+
+### Changed
+
+- `sampleClosetItems({ stable: true })` returns the room's whole pool (after the occasion, weather and exclusion gates, before rotation) in a fixed order. The order is: group; then the office/workhorse trail per room; then hosiery first in cool skirt pools; then kind and id. The same room and weather give the same W-IDs on every tap. This tap's rotation comes back as id lists:
+  - `restIds`: what the per-tap list used to drop (shown in her last few looks, worn in the last 3 days).
+  - `recentRepeatIds`: floor-kept repeats.
+  - `leadIds`: the three least-suggested fresh pieces per group, which list order used to carry.
+- The request is now laid out in cache order. The preamble comes first (breakpoint 1). The inventory comes next with its contact sheets (breakpoint 2). The request follows: her words, the seed, and three W-ID lines, *sitting out this time*, *just shown, kept so the group still works* and *lead with*. These lines replace the dropped pieces, the `[JUST SHOWN]` tag and the freshest-first order.
+- Contact sheets are memoised per inventory (last four). A repeat tap skips the canvas work on the phone and sends byte-identical images.
+- Availability counts, colour-pairing sides and the "only N items" floor read this tap's pool. A retry's slot hints offer pieces that are not sitting out first.
+- The timing row gains `rested`: how many pieces a shipped look used while sitting out.
+
+### Trade-off, and how it is watched
+
+Before, a recently shown piece was absent from the list. Now it is visible, and a request line asks the model to leave it out. That is a preference, not a removal, so repetition could creep back. `rested` in `stylist_outfit:timing` measures exactly that. If it climbs, the next step is a completion that swaps a resting piece for a fresh one in its slot. Refusing the look is not an option.
+
+### Downstream
+
+- **Efficiency:** a repeat tap reads about 20k+ tokens from cache (at a tenth of the price) instead of sending them uncached. The first tap in a window writes them at 1.25×. The stable list is larger than a tap list (it includes what sits out), and the three ID lines cost a few hundred uncached tokens.
+- **Effectiveness:** every gate, the must-include pieces, the pairing read and the validator are unchanged. The model still sees which pieces are fresh and which are repeats, now by name rather than by position.
+- **Speed:** a cached prefix starts generating sooner, and a repeat tap skips building the sheets. Watch `firstTokenMs` and `cache_read_input_tokens` in the timing rows.
+- **Education:** none new. Rotation memory and suggestion counts record exactly as before.
+
 ## [Unreleased] — Formality reads your stylist line until you file it — 2026-12-08
 
 ### Why

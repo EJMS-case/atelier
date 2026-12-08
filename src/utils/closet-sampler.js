@@ -298,6 +298,14 @@ export function sampleClosetItems({
   feedbackScores = {},          // F2 — { itemId: signedSum } from look_feedback
   favoriteItemIds = [],         // hearted pieces (favorites table, type="piece")
   userId = "default",
+  // Style Me's cached inventory (2026-12-08, open item 2.2): `sampled` is the
+  // room's WHOLE pool in a fixed order, so the inventory and its contact
+  // sheets are byte-identical tap to tap and ride the prompt cache. This
+  // tap's rotation comes back as id lists for the uncached request:
+  // `restIds` sit out, `leadIds` are the least-suggested pieces per group,
+  // `recentRepeatIds` are the floor-kept repeats. Default off: the rotation
+  // tests read the per-tap list.
+  stable = false,
 }) {
   const excludeSet = styleExcludes instanceof Set ? styleExcludes : new Set(styleExcludes);
   // Map legacy occasion strings (e.g. "Travel", "Athleisure", "Activity") to
@@ -652,6 +660,9 @@ export function sampleClosetItems({
     it.category === "Dresses" || FILTER_TYPES.skirts.match(it)
   );
 
+  // The room's pool before this tap's rotation — what `stable` returns.
+  const eligible = pool;
+
   // ── 3b. Rotate out recently-worn / recently-suggested pieces so the same
   // items don't surface tap after tap. The old rule was all-or-nothing: drop
   // every repeat, but ONLY if ≥30 items survived — otherwise keep the full
@@ -897,6 +908,32 @@ export function sampleClosetItems({
     }
   }
 
+  // ── 7b. Stable inventory: the whole pool, in an order nothing per-tap
+  //        touches — group, then the office/workhorse trail (per room), then
+  //        kind and id. Rotation becomes id lists the request carries.
+  let restIds = [], leadIds = [];
+  if (stable) {
+    const tapIds = new Set(sampled.map(it => it.id));
+    const order = Object.keys(BUCKET_TARGETS);
+    const trail = (it) => readsAsOffice(it, occasion) ? 2 : workhorseAtDinner(it, occasion) ? 1 : 0;
+    const hose = (it) => boostHosiery && isHosieryItem(it) ? 0 : 1;
+    const key = (it) => `${it.category || ""}>${it.subcategory || ""}`;
+    // Every tap list is drawn from `eligible` (rotation only drops), so the
+    // whole pool is the tap list plus what sits out.
+    const stableList = [...eligible].sort((a, b) =>
+      (order.indexOf(getBucket(a)) - order.indexOf(getBucket(b))) ||
+      (hose(a) - hose(b)) || (trail(a) - trail(b)) ||
+      key(a).localeCompare(key(b)) || String(a.id).localeCompare(String(b.id)));
+    restIds = stableList.filter(it => !tapIds.has(it.id)).map(it => it.id);
+    // The freshest-first salience list order used to carry: the first three
+    // fresh pieces of each group after the shuffle and the band sort.
+    for (const k of order) {
+      leadIds.push(...(buckets[k] || []).filter(it => tapIds.has(it.id) && !repeatIds.has(it.id)).slice(0, 3).map(it => it.id));
+    }
+    sampled.length = 0;
+    sampled.push(...stableList);
+  }
+
   // ── 8. Build short ID map ──
   const idMap = {};
   const reverseMap = {};
@@ -917,7 +954,7 @@ export function sampleClosetItems({
   // recentRepeatIds = recently-suggested items the KEEP_FLOOR backfill kept in
   // the pool anyway — formatInventory tags these lines so the model prefers a
   // fresher piece when one works (soft steer, never an exclusion).
-  return { sampled, idMap, reverseMap, forceIncludeIds: [...forceIds], onlyRescueIds: [...onlyRescueIds], occasionNoteIds: [...occasionNoteIds], recentRepeatIds: [...repeatIds] };
+  return { sampled, idMap, reverseMap, forceIncludeIds: [...forceIds], onlyRescueIds: [...onlyRescueIds], occasionNoteIds: [...occasionNoteIds], recentRepeatIds: [...repeatIds], restIds, leadIds };
 }
 
 /**

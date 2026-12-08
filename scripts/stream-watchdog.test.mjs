@@ -432,3 +432,27 @@ test("generate: a thrown ValidationError still writes the timing row with outcom
   assert.ok(requests.slice(1).every(r => r.model === MODEL_STRONG && r.output_config?.effort === "medium"), "every retry runs at medium effort on the fallback model");
   assert.deepEqual(requests[0].output_config, { effort: "low" }, "attempt 0 (non-streaming, Opus) stays at low effort");
 });
+
+// ── The request's cache layout (2026-12-08, open item 2.2) ───────────────────
+// preamble (breakpoint) → inventory + sheets (breakpoint) → the request. The
+// inventory and sheets are fixed for one room and weather, so a repeat tap
+// reads them from cache; nothing per-tap may sit before the second breakpoint.
+test("generate: the inventory and sheets are cached as one block between the preamble and the request", async () => {
+  reset();
+  const json = JSON.stringify(GOOD_LOOK);
+  script = [START, BLOCK_START, delta(json), END];
+  await generateValidatedLooks({
+    ...genParams(),
+    inventoryText: "INVENTORY",
+    contactSheets: ["data:image/jpeg;base64,AAAA"],
+    restShortIds: ["W002"],
+    onLook: () => {},
+  });
+  const content = requests[0].messages[0].content;
+  const kinds = content.map(b => b.type === "text" ? b.text.slice(0, 9) : b.type);
+  assert.deepEqual(kinds.slice(0, 5), ["PREAMBLE", "INVENTORY", "image", "The conta", "BODY"], "the tool layer's steer may follow the request, never precede it");
+  const marked = content.map((b, i) => b.cache_control ? i : -1).filter(i => i >= 0);
+  assert.deepEqual(marked, [0, 3], "breakpoints after the preamble and after the sheets");
+  const row = logged.filter(r => r.kind === "stylist_outfit:timing").pop();
+  assert.equal(row.payload.rested, 1, "a look that used a piece sitting out is counted");
+});
