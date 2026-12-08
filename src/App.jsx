@@ -6,6 +6,7 @@ import { restoreScroll } from "./utils/restoreScroll.js";
 import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/stylist/feedback.js";
 import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
 import { deriveWearStats, applyWearStats, lookHistory, wornLooks } from "./features/wear/wearApi.js";
+import { FINGERPRINT_REFRESH_EVERY } from "./features/profile/learningHealth.js";
 import { runRecutDrip } from "./features/images/recutDrip.js";
 import HomeView from "./features/home/HomeView.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -800,7 +801,7 @@ export default function App() {
         // the second person (2026-09-10: "speaking to me as if it isn't me").
         // Every read generated since then says "you", so this fires one time.
         const thirdPerson = !!fp?.text && /\b(she|her)\b/i.test(fp.text) && !/\byou\b/i.test(fp.text);
-        if (fp && count - have < 10 && !thirdPerson) return;   // still fresh enough
+        if (fp && count - have < FINGERPRINT_REFRESH_EVERY && !thirdPerson) return;   // still fresh enough
         const { generateStyleFingerprint } = await import("./features/stylist/styleFingerprint.js");
         const edits = await sb.fetchLookEdits().catch(() => []);
         // What she has told her stylist in conversation — her own words, so
@@ -3017,6 +3018,7 @@ export default function App() {
           setStyleFingerprint={setStyleFingerprint}
           lovedLooks={lovedLooks}
           logCount={wearData.logs ? lookHistory(wearData.plans || [], wearData.logs).length : null}
+          wornRecord={wearData.logs ? wornRecord : null}
           onBack={() => setView("home")}
           onEditItem={(item) => { setEditItem(item); setEditReturnView("profile"); setView("edit"); }}
           onNavigate={setView}

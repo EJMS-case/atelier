@@ -541,7 +541,15 @@ const homeTool = (label) => async () => {
   await page.waitForTimeout(400);
   await clickText("button", label);
 };
-await check("Home → Style Profile", homeTool("✦ Style Profile"));
+await check("Home → Style Profile", async () => {
+  await homeTool("✦ Style Profile")();
+  // The learning card (2026-12-08): every signal Atelier reads, the quiet one
+  // flagged. The fixture's worn record must reach it.
+  await page.waitForTimeout(400);
+  const card = page.locator("text=What Atelier Is Learning From");
+  if (!(await card.count())) throw new Error("the learning card did not render");
+  if (!(await page.locator("text=What you wore").count())) throw new Error("the learning card has no worn-record row");
+});
 await check("Home → Style Intelligence", homeTool("✦ Style Intelligence"));
 await check("Home → Color Advisor", homeTool("✦ Color Advisor"));
 await check("Home → Visual AI", homeTool("✦ Visual AI"));

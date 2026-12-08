@@ -29,6 +29,7 @@ import { autoColorPairs, hexForColorLabel } from "../../utils/wardrobe-coverage.
 import { auditCloset, ISSUE_LABELS, CRITICAL_ISSUES } from "./dataAudit.js";
 import { isGarment } from "../../constants/taxonomy.js";
 import { PALETTE } from "../../constants/palette.js";
+import { learningHealth, readLastStyleMe } from "./learningHealth.js";
 
 // Families that ground a look rather than color-block it — suggestions pair
 // the actual colors, so neutrals sit out.
@@ -66,7 +67,7 @@ function suggestPairsFromLoved(lovedLooks, wardrobe, existingPairs) {
 
 export default function StyleProfileView({
   items = [], wardrobe = [], apiKey, styleFingerprint, setStyleFingerprint,
-  lovedLooks = [], logCount = null, onBack, onEditItem, onNavigate, onLineWritten,
+  lovedLooks = [], logCount = null, wornRecord = null, onBack, onEditItem, onNavigate, onLineWritten,
 }) {
   const [prefs, setPrefs] = useState(() => loadStylePrefs());
   const [newPair, setNewPair] = useState("");
@@ -124,6 +125,15 @@ export default function StyleProfileView({
     updatePrefs({ ...prefs, colorPairs: [...prefs.colorPairs, v] });
     setNewPair("");
   };
+
+  // What Atelier is learning from — one line per signal, the quiet one
+  // flagged (features/profile/learningHealth.js; 2026-12-08: "How do we
+  // ensure this doesn't happen again").
+  const health = useMemo(() => learningHealth({
+    wornRecord, fingerprint: styleFingerprint, lookCount: logCount,
+    trend, trendVerified: briefIsVerified(trend), trendStale: trend ? trendBriefIsStale(trend) : false,
+    lessons, wardrobe: wardrobe.length ? wardrobe : items, lastTap: readLastStyleMe(),
+  }), [wornRecord, styleFingerprint, logCount, trend, lessons, wardrobe, items]);
 
   const suggestions = useMemo(
     () => suggestPairsFromLoved(lovedLooks, wardrobe.length ? wardrobe : items, prefs.colorPairs),
@@ -229,6 +239,21 @@ export default function StyleProfileView({
       <p style={{ fontSize: 12, color: "var(--color-text-2)", margin: "0 0 16px", lineHeight: 1.5 }}>
         Your stylist's file on you. Everything here quietly shapes every look Style Me builds.
       </p>
+
+      {/* ── What Atelier is learning from ── */}
+      <div style={s.settingsCard}>
+        <div style={s.settingsTitle}>✦ What Atelier Is Learning From</div>
+        <p style={s.settingsSub}>What every look is built on right now. A line marked ◦ has gone quiet.</p>
+        {health.map(r => (
+          <div key={r.key} style={{ padding: "6px 0", borderTop: `1px solid ${PALETTE.soft_line}` }}>
+            <div style={{ fontSize: 12, color: "var(--color-text)" }}>
+              <span style={{ color: r.quiet ? "var(--color-accent-strong)" : PALETTE.muted, marginRight: 6 }}>{r.quiet ? "◦" : "·"}</span>
+              <strong style={{ fontWeight: 600 }}>{r.label}</strong> — {r.value}
+            </div>
+            {r.quiet && r.hint && <div style={{ fontSize: 11, color: "var(--color-text-2)", margin: "2px 0 0 14px" }}>{r.hint}</div>}
+          </div>
+        ))}
+      </div>
 
       {/* ── Your stylist's read (fingerprint) ── */}
       <div style={s.settingsCard}>

@@ -2,6 +2,43 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — What Atelier is learning from, on her phone — 2026-12-08
+
+### Why
+
+Owner: *"How do we ensure this doesn't happen again"*. Today's sweep found three signals that had been frozen or wrong for months, and nothing in the app could show it:
+- The worn log stopped in August, which froze the style read, the anti-repeat and occasion memory.
+- The trend brief said "researched" with no sources.
+- 302 pieces had no formality.
+
+The class checks in the test suites guard the CODE. Nothing guarded the DATA.
+
+### Changed
+
+- A new card at the top of Style Profile, **What Atelier is learning from** (`features/profile/learningHealth.js`, pure). Each line gives a signal with its numbers:
+  - what you wore: looks in the last 30 days, and the newest;
+  - your stylist's read: looks it was built from, when it was written, and how many are new since;
+  - what reads current: researched or written without a search;
+  - chat lessons kept, and the newest one;
+  - formality: filed, read from your line, or unknown;
+  - the last Style Me tap on this device: share of the closet read from the prompt cache, first-look time, and any rested pieces a look used.
+- A signal that has gone quiet is marked ◦ with what refreshes it. The thresholds are the freezes that actually happened:
+  - the newest worn look is more than 14 days old;
+  - the read has missed two rebuilds;
+  - the brief is unverified or stale;
+  - more than a quarter of garments have unknown formality;
+  - a look used 2+ rested pieces.
+- The validator records the last tap's numbers per device (`STYLE_ME_LAST_KEY`). App's rebuild threshold is the card's `FINGERPRINT_REFRESH_EVERY`, so the two cannot disagree.
+- `learning-health.test`: one case per real freeze, and the wiring. The render walk asserts the card and its worn-record row.
+- #329 is an empty duplicate of #328: it was opened from a branch that still held #328's commit, and it changed no files.
+
+### Downstream
+
+- **Efficiency:** no network, since every input was already loaded. Writing one localStorage row per tap is negligible.
+- **Effectiveness:** this is how the #327 cache and its repetition trade-off get watched from the phone, and how a frozen signal surfaces within days instead of months.
+- **Speed:** unchanged.
+- **Education:** she sees what Atelier believes it knows, and which line to feed.
+
 ## [Unreleased] — One copy each: the wear record and a day's looks — 2026-12-08
 
 ### Why

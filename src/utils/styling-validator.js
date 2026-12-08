@@ -6,6 +6,7 @@
 // hard/soft roster — item-ID resolution, exclusions, coverage, weather, sets,
 // hosiery, and friends).
 
+import { STYLE_ME_LAST_KEY } from "../features/profile/learningHealth.js";
 import { invokeToolRaw, invokeToolStream } from "../lib/ai/toolUse.js";
 import { LooksResponseSchema, LooksTool } from "../lib/ai/schemas.js";
 import { logAiError } from "../lib/ai/logError.js";
@@ -1658,6 +1659,19 @@ export async function generateValidatedLooks(params) {
     }
     throw e;
   } finally {
+    // The last tap's numbers, per device, for Style Profile's "What Atelier
+    // is learning from" card (features/profile/learningHealth.js): how much
+    // of the closet came from the prompt cache, the first-look time, and
+    // how many pieces a look used while asked to rest them.
+    try {
+      const a0 = trace.attempts[0] || {};
+      const u = a0.usage || {};
+      localStorage.setItem(STYLE_ME_LAST_KEY, JSON.stringify({
+        at: new Date().toISOString(), occasion, weather,
+        inputTokens: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0,
+        firstTokenMs: a0.firstTokenMs ?? null, rested: trace.rested ?? null, outcome: trace.outcome,
+      }));
+    } catch { /* no storage (tests, private mode) */ }
     logAiError("stylist_outfit:timing", {
       occasion,
       weather,
