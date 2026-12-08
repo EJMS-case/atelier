@@ -20,7 +20,7 @@ import { generateStyleFingerprint } from "../stylist/styleFingerprint.js";
 import {
   loadStandingPreferences, saveStandingPreferences, loadChatLessons, saveChatLessons,
 } from "../stylist/learning.js";
-import { loadTrendBrief, generateTrendBrief, trendBriefIsStale } from "../stylist/trendBrief.js";
+import { loadTrendBrief, generateTrendBrief, trendBriefIsStale, briefIsVerified } from "../stylist/trendBrief.js";
 import { getSleeveType, pieceKindLine } from "../../utils/item-helpers.js";
 import { fetchAllPlans } from "../planner/plannerApi.js";
 import { familyForColorString } from "../../constants/color.js";
@@ -297,8 +297,7 @@ export default function StyleProfileView({
         )}
         {trend?.generated_at && (
           <div style={{ fontSize: 11, color: "var(--color-text-muted)", marginBottom: 8 }}>
-            {trend.season} · researched {new Date(trend.generated_at).toLocaleDateString()}
-            {trend.web === false ? " · without web search" : ""}
+            {trend.season} · {briefIsVerified(trend) ? "researched" : "written without a live search"} {new Date(trend.generated_at).toLocaleDateString()}
             {trendBriefIsStale(trend) ? " · due for a refresh" : ""}
           </div>
         )}
