@@ -250,7 +250,7 @@ Conventions worth knowing:
   traveling all night they both read as the outfit I made most recently"):
   `occasionsOfLook` / `dayOccasions` in `outfits.js`. Never pass a day a list
   of occasions — put the tags on the look.
-- **A piece's formality is read through `formalityOf()`** (`utils/item-helpers.js`):
+- **A piece's formality is read through `formalityOf()`** (`utils/item-helpers.js`) — what she filed, else what her stylist line's rooms say (`formalityFromLine`, 2026-12-08: "Can the app read what's in style notes for now??"); a screen that FILES the column reads `formalityFiled()` so a derived value never pre-fills a select:
   null, undefined and "" are *unknown*, never f0. `Number(null)` is `0`, and
   a bare `Number(it.formality) <= 2` read every unfiled piece as loungewear —
   227 of her 294 garments — and hid them from every resting surface for

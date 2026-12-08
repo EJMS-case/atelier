@@ -153,11 +153,16 @@ export const ROOM_WORDS = {
 const roomWordsRe = {};
 const roomVetoRe = {};
 // True when her own line or the name says this piece goes to this room.
+// "Any occasion", "all occasions", "any season or occasion", "any event" say
+// the piece goes ANYWHERE, not to the Occasion room: read as a room word, they
+// sent a chunky sweater and a denim shirt into Occasion and would have filed
+// them cocktail (2026-12-08). Struck before any room is read.
+const ANY_ROOM_RE = /\b(?:any|all|every)\b[a-z\s]{0,24}?\b(?:occasion|event)s?\b/gi;
 export function noteNamesOccasion(item, occasion) {
   const words = ROOM_WORDS[occasion];
   if (!words) return false;
   const rx = roomWordsRe[occasion] ||= new RegExp(`\\b(?:${words})s?\\b`, "i");
-  return rx.test((item.name || "") + " " + classifierNotes(item));
+  return rx.test(((item.name || "") + " " + classifierNotes(item)).replace(ANY_ROOM_RE, " "));
 }
 
 // ── Negative occasion notes ("NOT FOR WORK") ─────────────────────────────────
@@ -267,11 +272,59 @@ export function onFormalityScale(v) {
 
 // Her words for each step live in constants/formality.js (2026-11-23).
 export { FORMALITY_SCALE } from "../constants/formality.js";
-export function formalityOf(item) {
+// The number she FILED, or null. Read only where the column itself is the
+// subject: the Edit and Add Items selects, the Select bar's "Select unfiled",
+// the audit's "no formality" flag, the bulk filer's undo. Everything that
+// styles reads formalityOf.
+export function formalityFiled(item) {
   const raw = item?.formality;
   if (raw === null || raw === undefined || raw === "") return null;
   const f = Number(raw);
   return Number.isFinite(f) ? f : null;
+}
+
+// ── Formality from her own words, while a piece is unfiled ──────────────────
+// Owner, 2026-12-08: "It will take me some time to edit every wardrobe piece
+// for formality. Can the app read what's in style notes for now?" Her filing
+// convention is the dressier step, with every room she wears it to named in
+// the line (2026-10-10), so the line's dressiest room stands in for the
+// number: work 5, dinner 4, casual / travel / vacation 3, lounge 2, active
+// 1, a cocktail or formal occasion 7, black tie 8. A comfort or occasion
+// CATEGORY she filed it under says it outright (Athleisure 1, Loungewear 2,
+// Occasionwear 7). A line that names no room leaves it unknown — never a
+// guess from fibre or silhouette. A filed number always wins, and her edit
+// replaces this the moment she files one. Read by formalityOf; the Edit
+// screen shows her what it read (`why`).
+const ROOM_STEP = { Active: 1, Lounge: 2, "Travel Day": 3, Casual: 3, Vacation: 3, Dinner: 4, Work: 5, Occasion: 7 };
+const CATEGORY_STEP = { Athleisure: 1, Loungewear: 2, Occasionwear: 7 };
+const BLACK_TIE_RE = /\bblack.?tie\b/i;
+const derivedCache = new WeakMap();
+export function formalityFromLine(item) {
+  if (!item || typeof item !== "object") return null;
+  if (derivedCache.has(item)) return derivedCache.get(item);
+  let out = null;
+  const blackTie = BLACK_TIE_RE.test(classifierNotes(item));
+  if (CATEGORY_STEP[item.category] != null) {
+    const v = item.category === "Occasionwear" && blackTie ? 8 : CATEGORY_STEP[item.category];
+    out = { value: v, why: `filed under ${item.category}` };
+  } else {
+    const rooms = Object.keys(ROOM_STEP).filter(r => lineWearsTo(item, r));
+    if (rooms.length) {
+      const top = rooms.reduce((a, b) => (ROOM_STEP[b] > ROOM_STEP[a] ? b : a));
+      const value = top === "Occasion" && blackTie ? 8 : ROOM_STEP[top];
+      out = { value, why: `your line names ${rooms.map(r => r.toLowerCase()).join(", ")}` };
+    }
+  }
+  derivedCache.set(item, out);
+  return out;
+}
+
+// The formality every styling surface reads: what she filed, else what her
+// line says (formalityFromLine), else unknown. null is unknown, never f0.
+export function formalityOf(item) {
+  const filed = formalityFiled(item);
+  if (filed != null) return filed;
+  return formalityFromLine(item)?.value ?? null;
 }
 
 export function isComfortCoded(item) {

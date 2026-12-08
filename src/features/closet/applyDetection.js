@@ -5,7 +5,7 @@
 // typing.
 
 import { MISC_CATEGORY, capitalizeWords } from "../../constants/taxonomy.js";
-import { formalityOf, onFormalityScale } from "../../utils/item-helpers.js";
+import { formalityFiled, onFormalityScale } from "../../utils/item-helpers.js";
 
 /**
  * @param {Object} queueItem  - the current state of a BulkAddView queue entry
@@ -45,7 +45,7 @@ export function applyDetection(queueItem, detection) {
   // (onFormalityScale), and only where the row is still unfiled
   // (formalityOf: null / "" / undefined).
   const proposedFormality = onFormalityScale(detection.formality);
-  if (proposedFormality != null && formalityOf(queueItem) == null) next.formality = proposedFormality;
+  if (proposedFormality != null && formalityFiled(queueItem) == null) next.formality = proposedFormality;
   if (typeof detection.confidence === "number") next.detection_confidence = detection.confidence;
 
   return next;

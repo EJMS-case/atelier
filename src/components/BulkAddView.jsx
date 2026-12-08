@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { s } from "../ui/styles.js";
-import { CURATED_NOTES_MAX, FORMALITY_SCALE, formalityOf, KNIT_WEIGHTS } from "../utils/item-helpers.js";
+import { CURATED_NOTES_MAX, FORMALITY_SCALE, formalityFiled, KNIT_WEIGHTS } from "../utils/item-helpers.js";
 import { stripBackground } from "../lib/bgRemoval.js";
 import { autoDetectItem } from "../lib/anthropic.js";
 import { applyDetection } from "../features/closet/applyDetection.js";
@@ -390,7 +390,7 @@ export default function BulkAddView({ onAdd, onBack, rmbgKey, apiKey, seed = nul
                           (applyDetection); she keeps or changes it here. A
                           number or null — never "" — so the smallint column
                           takes it. */}
-                      <select style={{...s.select,...s.queueSelect}} value={formalityOf(item) ?? ""}
+                      <select style={{...s.select,...s.queueSelect}} value={formalityFiled(item) ?? ""}
                         aria-label="Formality"
                         onChange={e=>update(item.id,"formality", e.target.value === "" ? null : Number(e.target.value))}>
                         <option value="">Formality (not filed)</option>
