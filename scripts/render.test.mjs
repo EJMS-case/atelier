@@ -142,7 +142,10 @@ const TABLE = {
   // The Arizona one is worn more recently, so it sorts first and the walk's
   // "Edit" click lands on it.
   outfit_logs: [{
-    id: "log-az", date_worn: "2026-08-30", occasion: "Casual", notes: "",
+    // Worn nine days ago, in Casual and Work: Home's Most worn counts the
+    // last 60 days only (2026-12-08), so a fixed date ages out of it, and the
+    // Work day on the planner (the 1st of last month) can sit 61 days back.
+    id: "log-az", date_worn: iso(-9), occasion: "Casual", occasions: ["Casual", "Work"], notes: "",
     garment_ids: [AZ_LOOK_ID, AZ_TOP_ID],
     layout_data: null,
   }, {

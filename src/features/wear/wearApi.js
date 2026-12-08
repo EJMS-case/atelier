@@ -57,9 +57,10 @@ const H = () => sbHeaders({ Prefer: "return=minimal" });
  * user switched to the calendar. Counts distinct days per item (a piece worn in
  * two looks on one day = one wear).
  *
- * Also counts distinct days PER ROOM (`rooms`), read by mostWornByRoom.
+ * Also counts distinct days PER ROOM (`rooms`), and keeps those days
+ * (`roomDays`) so mostWornByRoom can read a recent window.
  *
- * @returns {Object.<string,{wears:number,lastWorn:string,rooms:Object.<string,number>}>}
+ * @returns {Object.<string,{wears:number,lastWorn:string,rooms:Object.<string,number>,roomDays:Object.<string,string[]>}>}
  */
 export function deriveWearStats(plans = [], logs = []) {
   const today = nyToday();
@@ -80,7 +81,12 @@ export function deriveWearStats(plans = [], logs = []) {
     // A look's own occasion (outfitsOf falls back to the day's) plus the
     // day's multi-tag occasions, if she filed more than one.
     outfitsOf(p).forEach(o => {
-      const rooms = wearRoomsOf({ occasion: o.occasion, occasions: p.occasions });
+      // The LOOK's own tags (outfitsOf hands a lone look the day's). Reading
+      // the day's list put every look on a two-look day in both rooms: a
+      // Dinner jacket on a Work + Dinner day counted as a Work wear, and a
+      // Casual tank on a Work + Casual + Dinner day in all three (owner,
+      // 2026-12-08: "no way these most worn items are right").
+      const rooms = wearRoomsOf({ occasion: o.occasion, occasions: o.occasions });
       (o.items || []).forEach(id => add(id, p.date, rooms));
     });
   });
@@ -93,8 +99,9 @@ export function deriveWearStats(plans = [], logs = []) {
   for (const [id, { dates, rooms }] of byItem) {
     const arr = [...dates].sort();
     const byRoom = {};
-    for (const [room, ds] of rooms) byRoom[room] = ds.size;
-    stats[id] = { wears: arr.length, lastWorn: arr[arr.length - 1], rooms: byRoom };
+    const roomDays = {};
+    for (const [room, ds] of rooms) { byRoom[room] = ds.size; roomDays[room] = [...ds].sort(); }
+    stats[id] = { wears: arr.length, lastWorn: arr[arr.length - 1], rooms: byRoom, roomDays };
   }
   return stats;
 }
@@ -109,7 +116,7 @@ export function applyWearStats(items = [], stats = {}) {
   return (items || []).map(it => {
     const s = stats[it.id];
     if (!s) return it;
-    return { ...it, wear_count: s.wears, last_worn: s.lastWorn, wear_rooms: s.rooms || {} };
+    return { ...it, wear_count: s.wears, last_worn: s.lastWorn, wear_rooms: s.rooms || {}, wear_room_days: s.roomDays || {} };
   });
 }
 
@@ -169,11 +176,16 @@ export function costPerWear(item) {
   return price / wears;
 }
 
+// The line between "in rotation" and "resting": Most worn counts the wears
+// inside it, Back in Rotation lists what has rested past it. One number, so a
+// piece is never on both strips.
+export const ROTATION_DAYS = 60;
+
 /**
  * "Neglected" = last_worn older than the threshold (60 days) OR null and
  * item is at least 60 days old.
  */
-export function neglectedItems(items, thresholdDays = 60) {
+export function neglectedItems(items, thresholdDays = ROTATION_DAYS) {
   const cutoff = new Date(Date.now() - thresholdDays * 24 * 60 * 60 * 1000);
   const cutoffIso = cutoff.toISOString().slice(0, 10);
   return (items || []).filter(it => {
@@ -216,16 +228,24 @@ export function wornGroupOf(item) {
  *
  * @returns {Array<{room:string, items:Array<{item:Object, wears:number}>}>}
  */
-export function mostWornByRoom(items, n = 8) {
+export function mostWornByRoom(items, n = 8, { since = null } = {}) {
+  // With `since` (an ISO date), a wear counts only on or after it: the strip
+  // is what she reaches for NOW, not since April (owner, 2026-12-08: "I
+  // haven't worn some of these in weeks"). Without, the all-time count.
+  const wearsIn = (it, room) => since
+    ? (it.wear_room_days?.[room] || []).filter(d => d >= since).length
+    : (it.wear_rooms?.[room] || 0);
   return WEAR_ROOMS.map(room => {
     const byGroup = Object.fromEntries(WORN_GROUPS.map(g => [g, []]));
+    const count = new Map();
     for (const it of items || []) {
       const g = wornGroupOf(it);
-      if (g && (it.wear_rooms?.[room] || 0) > 0) byGroup[g].push(it);
+      const w = g ? wearsIn(it, room) : 0;
+      if (w > 0) { byGroup[g].push(it); count.set(it, w); }
     }
     for (const g of WORN_GROUPS) {
       byGroup[g].sort((a, b) =>
-        (b.wear_rooms[room] - a.wear_rooms[room])
+        (count.get(b) - count.get(a))
         || (b.last_worn || "").localeCompare(a.last_worn || "")
         || (a.name || "").localeCompare(b.name || ""));
     }
@@ -242,8 +262,8 @@ export function mostWornByRoom(items, n = 8) {
     }
     const rank = (it) => WORN_GROUPS.indexOf(wornGroupOf(it));
     const ranked = picked
-      .sort((a, b) => rank(a) - rank(b) || (b.wear_rooms[room] - a.wear_rooms[room]))
-      .map(it => ({ item: it, wears: it.wear_rooms[room] }));
+      .sort((a, b) => rank(a) - rank(b) || (count.get(b) - count.get(a)))
+      .map(it => ({ item: it, wears: count.get(it) }));
     return { room, items: ranked };
   }).filter(r => r.items.length > 0);
 }
