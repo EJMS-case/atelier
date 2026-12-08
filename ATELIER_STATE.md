@@ -114,6 +114,7 @@ Every surface resolves a saved look's pieces against the whole wardrobe, so a lo
 She uploads reference photos tagged with an occasion and weather. One model call writes a two- to three-sentence **vibe note** (silhouette, colour story, texture, mood; no brands, no shopping). The note, not the image, is what the stylist reads when the occasion and weather match, so it steers taste without tempting the model to substitute pieces she does not own.
 
 ### Style Profile ("her stylist's file on her")
+- **What Atelier is learning from** (top of the page, 2026-12-08): one line per signal, with the numbers it rests on: what you wore (looks in the last 30 days, newest), your stylist's read (looks it was built from, how many are new since), what reads current (researched or not), your chat lessons, formality (filed / read from your line / unknown), and the last Style Me tap on this device (how much of the closet came from memory, first-look time, any rested pieces it used). A signal that has gone quiet is marked ◦ with what refreshes it.
 - **Style fingerprint**: a generated read of her taste, refreshed automatically when ten new looks have been logged, with a freshness line.
 - **Colour pairings** she keeps, plus suggested pairs derived from families that co-occur in looks she hearted.
 - **How I Wear Things**: her standing preferences, editable, seeded with the app's known ones (see section 5) without touching lines she deleted.

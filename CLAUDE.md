@@ -315,6 +315,11 @@ Conventions worth knowing:
   `recentRepeatIds`, `leadIds`). Never add a per-tap tag, a shuffle or a
   per-tap removal to the inventory: one changed byte re-sends ~20k tokens on
   every tap (`rotation.test` holds byte-identity).
+- **Every signal Atelier learns from has a line on Style Profile's learning
+  card** (`features/profile/learningHealth.js`, 2026-12-08): its numbers, and
+  a ◦ when it has gone quiet. A new signal in `personalGrounding()` gets a row
+  there and a case in `learning-health.test` — a signal nothing displays is
+  how the August freeze went unseen for four months.
 - **A long AI call runs in `src/lib/backgroundRun.js`, never in a screen's
   state.** `startRun(key, task)` once, `useRun(key)` anywhere; the last
   result persists per device. A run she can navigate away from and lose is
