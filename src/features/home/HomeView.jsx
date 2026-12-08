@@ -9,7 +9,8 @@ import { useRun, RUN_KEYS } from "../../lib/backgroundRun.js";
 import { loadShoppingList } from "../shopping/shoppingListStore.js";
 import { loadHomeCollapsed, saveHomeCollapsed } from "../../utils/storage.js";
 import { flattenPlanItemIds } from "../planner/outfits.js";
-import { mostWornByRoom, neglectedItems, costPerWear, applyWearStats } from "../wear/wearApi.js";
+import { distinguishingLabel } from "../../utils/free-text-match.js";
+import { mostWornByRoom, neglectedItems, costPerWear, applyWearStats, ROTATION_DAYS } from "../wear/wearApi.js";
 import { nyToday, todayInTz, friendlyDate, addDaysIso } from "../../lib/time.js";
 import { fetchClosetForecast } from "../../lib/weather.js";
 import LookBackCard from "../recap/LookBackCard.jsx";
@@ -70,10 +71,13 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
   // against the wardrobe (both closets): the blouse she reached for all of
   // an Arizona week still ranks while she is standing in NYC. The resting
   // list below stays on `items` — what she can wear THIS week.
+  // The last 60 days — the same line Back in Rotation draws ("resting 60+"),
+  // so a piece is either in her rotation or resting, never both.
+  const wornSince = addDaysIso(todayIso, -ROTATION_DAYS);
   const wornByRoom = useMemo(() => {
     const record = Array.isArray(wardrobe) && wardrobe.length ? wardrobe : items;
-    return mostWornByRoom(applyWearStats(record, wearStats || {}), 8);
-  }, [wardrobe, items, wearStats]);
+    return mostWornByRoom(applyWearStats(record, wearStats || {}), 8, { since: wornSince });
+  }, [wardrobe, items, wearStats, wornSince]);
 
   // Today's weather bucket at the ACTIVE CLOSET's location (cached 6h by
   // lib/weather.js; NYC fallback when the closet lacks coords) — the
@@ -103,7 +107,7 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
   // tees / activewear / lounge / swim, per the owner), for this week's
   // weather; date-seeded rotation keeps the surfaced set fresh daily.
   const neglected = useMemo(() => {
-    const resting = neglectedItems(wearItems, 60).filter(isResurfaceCandidate);
+    const resting = neglectedItems(wearItems, ROTATION_DAYS).filter(isResurfaceCandidate);
     return rotateDaily(filterByWeather(resting, nudgeBucket), todayIso);
   }, [wearItems, nudgeBucket, todayIso]);
 
@@ -319,20 +323,19 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
       {/* Most worn — one strip per room, garments in her order */}
       {wornByRoom.length > 0 && (
         <section style={sectionStyle} aria-label="Most worn">
-          <div style={sectionHeader}>MOST WORN</div>
+          <div style={sectionHeader}>MOST WORN · LAST {ROTATION_DAYS} DAYS</div>
           {wornByRoom.map(({ room, items: ranked }, r) => (
             <div key={room} style={{ marginBottom: r === wornByRoom.length - 1 ? 0 : 10 }}>
               <div style={{ fontSize: 10, letterSpacing: "0.14em", color: PALETTE.soft, marginBottom: 6 }}>{room.toUpperCase()}</div>
               <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
-                {ranked.map(({ item: it, wears }, i) => (
+                {ranked.map(({ item: it, wears }) => (
                   <button key={it.id} onClick={() => onEditItem?.(it)}
                     style={{ flexShrink: 0, width: 96, background: "transparent", border: "none", padding: 0, cursor: "pointer", textAlign: "left" }}>
                     <div style={{ position: "relative", aspectRatio: "1", background: PALETTE.cream, borderRadius: 6, overflow: "hidden", border: `1px solid ${PALETTE.soft_line}` }}>
                       {it.image && <Thumb item={it} alt="" style={{ width: "100%", height: "100%", objectFit: "cover" }}/>}
-                      <div style={{ position: "absolute", top: 4, left: 4, background: PALETTE.ink, color: PALETTE.cream, fontSize: 9, padding: "2px 6px", borderRadius: 10 }}>#{i + 1}</div>
                     </div>
                     <div style={{ fontSize: 10, color: PALETTE.muted, marginTop: 4 }}>{wears} wear{wears === 1 ? "" : "s"}</div>
-                    <div style={{ fontSize: 11, color: PALETTE.soft, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{it.name}</div>
+                    <div style={{ fontSize: 11, color: PALETTE.soft, overflow: "hidden", whiteSpace: "nowrap", textOverflow: "ellipsis" }}>{distinguishingLabel(it, ranked.map(r => r.item))}</div>
                   </button>
                 ))}
               </div>

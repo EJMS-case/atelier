@@ -64,6 +64,35 @@ test("deriveWearStats: distinct days, future plans excluded, rooms counted per d
   assert.equal(s.heel.wears, 1);
 });
 
+test("a look's own room counts, not the day's: a two-look day puts each piece in its look's room (2026-12-08)", () => {
+  // Her 2026-11-06: a Work look and a Dinner look, the day tagged Work + Dinner.
+  // The jacket was in the Dinner look only; it counted as a Work wear too.
+  const plans = [
+    { date: PAST, occasion: "Work", occasions: ["Work", "Dinner"], outfits: [
+      { id: "w", occasion: "Work", items: ["blouse"] },
+      { id: "d", occasion: "Dinner", items: ["jacket"] },
+    ] },
+    // A lone look still takes the day's tags.
+    { date: PAST2, occasion: "Work", occasions: ["Work", "Work Dinner", "Casual"], outfits: [{ id: "x", occasion: "Work", items: ["tank"] }] },
+  ];
+  const s = deriveWearStats(plans, []);
+  assert.deepEqual(s.jacket.rooms, { Dinner: 1 });
+  assert.deepEqual(s.blouse.rooms, { Work: 1 });
+  assert.deepEqual(s.tank.rooms, { Work: 1, Casual: 1 });
+  assert.deepEqual(s.jacket.roomDays, { Dinner: [PAST] });
+});
+
+test("mostWornByRoom with `since` counts only the recent window; a piece rested past it drops out", () => {
+  const items = [
+    { id: "old", category: "Tops", subcategory: "Blouses", name: "Old", wear_rooms: { Work: 6 }, wear_room_days: { Work: ["2026-04-01", "2026-05-01", "2026-06-01", "2026-07-01", "2026-08-01", "2026-09-01"] } },
+    { id: "now", category: "Tops", subcategory: "Blouses", name: "Now", wear_rooms: { Work: 2 }, wear_room_days: { Work: ["2026-11-20", "2026-12-01"] } },
+  ];
+  const [work] = mostWornByRoom(items, 8, { since: "2026-10-09" });
+  assert.deepEqual(work.items.map(x => [x.item.id, x.wears]), [["now", 2]]);
+  const [all] = mostWornByRoom(items, 8);
+  assert.deepEqual(all.items.map(x => [x.item.id, x.wears]), [["old", 6], ["now", 2]], "no window: all time");
+});
+
 test("applyWearStats overlays wears, last worn and rooms; a piece with no record keeps its stored values", () => {
   const stats = { a: { wears: 3, lastWorn: PAST, rooms: { Work: 3 } } };
   const [a, b] = applyWearStats([{ id: "a", wear_count: 99 }, { id: "b", wear_count: 4 }], stats);
