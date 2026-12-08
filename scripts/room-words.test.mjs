@@ -187,4 +187,10 @@ test("formalityOf: filed wins; unfiled reads the line's dressiest room; no room 
   assert.equal(lineWearsTo(piece("elegant pleating for any season or occasion"), "Occasion"), false);
   assert.equal(lineWearsTo(piece("for formal occasions only"), "Occasion"), true);
   assert.equal(formalityOf(piece("heavy knit, any occasion; winter")), null);
+  // "All work events" names Work — only an any/all/every phrase with no room
+  // word in it reads as "anywhere" (review, 2026-12-08).
+  assert.equal(lineWearsTo(piece("great for all work events"), "Work"), true);
+  // Her line outranks the category: an Occasionwear piece she wears to dinner
+  // reads at the dinner step, not the gown step (review, 2026-12-08).
+  assert.equal(formalityOf(piece("dinner, date night", { category: "Occasionwear" })), 4);
 });

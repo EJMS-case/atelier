@@ -2,6 +2,53 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — An independent review of today's five PRs, and a gate before every merge — 2026-12-08
+
+### Why
+
+Owner: *"Do these changes break anything else in the app? Is everything speaking to the same places and consistent? Are my outfit suggestions going to suck now? … How do we make sure this isn't the case moving forward?"*
+
+A fresh agent reviewed today's work (#326–#330) from the diff and the code, without my conclusions. It confirmed nine problems. One was a regression I caused: #327's cache made "don't re-suggest what you wore in the last 3 days" a line in the request instead of a guarantee, hours after #326 fixed it.
+
+### Changed
+
+- **Worn in the last 3 days stays out of Style Me's inventory again** (`closet-sampler.js`, the stable path). It comes back only when she names it, when hosiery or an Include toggle asks for it, or when removing it would leave a group below a working floor (6 tops, 4 bottoms, 2 dresses, 3 layers, 4 shoes, 4 bags, 5 accessories). The cache still holds: the inventory changes only when her wear record changes, not on every tap.
+- **When the app adds or swaps a piece itself, it prefers one that isn't resting.** This covers the office layer, a shoe, an Include, a slot swap, and the no-bootie-under-a-hem swap. It falls back to a resting piece only when nothing fresh fits. `rested` on the learning card is now counted on the look she sees, after those steps.
+- **"my navy blazer + white jeans" is two pieces, not a Navy + White pairing.** A "+" reads as a pairing only when the words beside it are colours. The pairing is cut at the first dash, comma or "with…", so "Black + Brown — build the look around that pairing" still reads.
+- **"great for all work events" names Work.** "Any / all / every … occasion(s) / event(s)" means *anywhere* only when no room word sits inside the phrase. Live: 32 lines carry the phrase, and 1 names a room.
+- **Formality read from her line beats the category.** An Occasionwear piece whose line says "dinner, date night" reads as dinner (4), not gown. Black tie still reads 8.
+- **The style read includes looks she saved but never dated** (builder saves, Style Me ♥), once each, still tagged `[built by you]`. Reading `lookHistory` alone had dropped all of them. Live: 151 undated logs, 24 of them builder saves. `source_count` still counts dated looks only, the same list App's stale check counts.
+- **The doctor reads a day's looks through `outfitsOf`.** It had joined the stale `items` mirror onto `outfits` and flagged pieces she had already taken off the day. Live: 140 rows still carry a mirror.
+- **A Style Me tap that comes before the wear record has loaded waits for it.** The fetch is shared, so this adds no extra call. The 3-day anti-repeat is now read at each tap instead of once at mount, so a look logged after opening the app counts straight away. Home's *Most worn* and *Back in Rotation* stay empty until the record lands, rather than flashing the archived columns.
+- **Labels:** the sitting-out line says "or a near-twin was". The lower-half counts say "this time". The prompt's `f#` says "what she filed, or read from her line".
+- **The merge gate** (CLAUDE.md, *Before every merge*): readers checked, nothing undone, live rows, an unanchored review for any generation change, and how quality will be seen. `test:changelog-gate` fails the newest entry if it lacks *Readers checked* or the four Downstream lines.
+
+### Readers checked
+
+- `pairInText` → `pairingInRequest` (Style Me's pairing block, `resolveRequestedPieces` / the Style Me panel) and `matchesPairSideText` (chat, Evaluate), which reads sides only and is unchanged. Home's Color Stories sends "Color-block A + B", which still reads.
+- `stripAnyRoom` / `noteNamesOccasion` → `lineWearsTo`, the sampler's room gates, `formalityFromLine`, the packer, `eligibleForTripDay`. All read through the same function.
+- `formalityFromLine` → `formalityOf` (every formality gate: sampler, packer, LOOK FACTS, Casual ordering, trip stylist) and the learning card's "read from your line" count. Filing screens read `formalityFiled`, which is unchanged.
+- The completion candidate lists → `salvageBySwappingItems`, `salvageByAddingShoes`, `salvageByAddingIncludes`, `completeOfficeCoverage`, `completeHemShoes`. The streamed-look path passes `completionCtx`, so it gets the same preference. `checkIncludeToggles` (a check, not a completion) is deliberately unchanged.
+- `generateStyleFingerprint` rows → only the prompt. `source_count` → App's stale check and the learning card, both comparing against `lookHistory`.
+- `defaultPlanItemIds` → `looksReachable` (doctor, `pool-invariants.test`).
+- `recentlyWornItems` → `sampleClosetItems` only. The mount state is gone; it is computed per tap via `recentlyWornIds` in `wearApi.js`.
+- `applyWearStats` with null stats → Home (now guarded), Style Me (now waits). Style Insights, Shopping and the closet's Last Worn filter open after navigation, by which point the record has loaded. They still pass items through if it hasn't, which is noted, not changed.
+
+### Nothing undone
+
+- #326 (3-day anti-repeat, pairing read, most worn): the anti-repeat is a guarantee again, inside #327's cache.
+- #327 (cache): byte-stable per room and wear record. `rotation.test` still holds byte-identity across taps.
+- #328 (one copy each): the doctor now follows the same one-copy rule.
+- #330 (learning card): `rested` is counted after the completions.
+- Owner preferences, office layer and open blazer, are intact. The office layer still goes on; it now prefers a fresh layer.
+
+### Downstream
+
+- **Efficiency:** the cached inventory changes when the wear record changes (a log or unlog), not per tap. The fingerprint prompt grows by up to ~150 short lines, on a call that runs once per 10 new looks. There are no new network calls: the Style Me wait reuses the in-flight fetch.
+- **Effectiveness:** rotation is a guarantee again and holds through completions. A named-piece request keeps its pieces. "All work events" pieces reach Work. Dressy-category pieces she wears to dinner reach Dinner. Her builder saves teach the style read again.
+- **Speed:** a tap within the first second or two after launch may wait for the wear fetch. Otherwise unchanged.
+- **Education:** the style read regains her clearest taste signal (builder saves). The gate makes the reviewer and the reader sweep part of every merge.
+
 ## [Unreleased] — What Atelier is learning from, on her phone — 2026-12-08
 
 ### Why

@@ -153,6 +153,20 @@ export function wornLooks(plans = [], logs = []) {
 }
 
 /**
+ * Garment ids worn in the last `days` days (today's planned look included —
+ * a look planned for today is the one she is wearing), from a wornLooks list.
+ * Style Me's anti-repeat: the sampler keeps these out of the inventory.
+ */
+export function recentlyWornIds(record = [], { days = 3, now = new Date() } = {}) {
+  const cutoff = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
+  const ids = new Set();
+  for (const look of record || []) {
+    if ((look?.date_worn || "") >= cutoff) (look.garment_ids || []).forEach(id => ids.add(id));
+  }
+  return [...ids];
+}
+
+/**
  * Overlay derived wear stats onto items so the metric helpers (which read
  * wear_count / last_worn) read the wear record. The record is the only
  * source: a piece with no calendar day or worn log reads 0 wears and never

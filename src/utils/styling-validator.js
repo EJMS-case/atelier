@@ -926,6 +926,16 @@ function inventoryHasSkirtOrDress(idMap, allItems) {
   return Object.values(idMap).some(realId => isSkirtOrDressItem(byId.get(String(realId))));
 }
 
+// A completion that has to CHOOSE a piece prefers one that is not resting this
+// tap (shown in the last few taps, or a near-twin was — `restShortIds`), and
+// falls back to a resting one only when nothing fresh fits. The rotation line
+// asks the model; this holds the same preference when the app adds the piece.
+function freshFirst(ids, resting) {
+  if (!resting || !resting.size) return ids;
+  return [...ids.filter(id => !resting.has(id)), ...ids.filter(id => resting.has(id))];
+}
+const restingSetOf = (ctx) => ctx?.restingShortIds instanceof Set ? ctx.restingShortIds : new Set(ctx?.restingShortIds || []);
+
 // Candidate short-IDs for an include type: in the sampled inventory, matching
 // the type, and individually clean for this occasion/weather/filters context
 // (include-matched items are weather-exempt inside that probe, so a crepe
@@ -1160,8 +1170,8 @@ export function salvageBySwappingItems(parsed, failures, idMap, allItems, ctx = 
   const candidatesBySlot = new Map();
   const candidatesFor = (slot) => {
     if (!candidatesBySlot.has(slot)) {
-      candidatesBySlot.set(slot, eligibleShortIdsForSlot(slot, idMap, allItems,
-        { occasionSlots, weather, activeExclusions, forceIncludeIds }));
+      candidatesBySlot.set(slot, freshFirst(eligibleShortIdsForSlot(slot, idMap, allItems,
+        { occasionSlots, weather, activeExclusions, forceIncludeIds }), restingSetOf(ctx)));
     }
     return candidatesBySlot.get(slot);
   };
@@ -1235,7 +1245,7 @@ export function salvageByAddingShoes(parsed, failures, idMap, allItems, ctx = {}
     usedShortIds.add(cleanLookItemId(item));
   }));
 
-  const candidates = eligibleShortIdsForSlot("shoes", idMap, allItems, { occasionSlots, weather, activeExclusions });
+  const candidates = freshFirst(eligibleShortIdsForSlot("shoes", idMap, allItems, { occasionSlots, weather, activeExclusions }), restingSetOf(ctx));
 
   const looks = parsed.looks.map(l => ({
     ...l,
@@ -1292,7 +1302,7 @@ export function salvageByAddingIncludes(parsed, failures, idMap, allItems, ctx =
   let addedAny = false;
 
   for (const t of types) {
-    const candidates = eligibleIncludeShortIds(t, idMap, allItems, { occasionSlots, weather, activeExclusions });
+    const candidates = freshFirst(eligibleIncludeShortIds(t, idMap, allItems, { occasionSlots, weather, activeExclusions }), restingSetOf(ctx));
     if (candidates.length === 0) continue;
     looks.forEach((look, idx) => {
       if (!Array.isArray(look.items)) return;
@@ -1346,6 +1356,7 @@ export function completeOfficeCoverage(parsed, idMap, allItems, ctx = {}) {
   // 2026-11-22: completion should pull "from live trends and styles than hard
   // rules"); LAYER_RANK is the stylist's default when the brief is silent.
   const layerWords = trendWordsFor(trendText, LAYER_LINE);
+  const resting = restingSetOf(ctx);
 
   const usedShortIds = new Set(externalUsed ? [...externalUsed] : []);
   parsed.looks.forEach(l => (l.items || []).forEach(item => usedShortIds.add(cleanLookItemId(item))));
@@ -1361,10 +1372,10 @@ export function completeOfficeCoverage(parsed, idMap, allItems, ctx = {}) {
     if (item.category !== "Outerwear" && item.category !== "Knits") continue;
     if (item.category === "Knits" && item.subcategory !== "Cardigans") continue; // a pullover is a top, not a layer over one
     if (itemViolatesContext(shortId, idMap, allItems, { weather, activeExclusions, occasionSlots, forceIncludeIds })) continue;
-    candidates.push({ shortId, rank: LAYER_RANK(item), trend: trendPieceScore(item, layerWords) });
+    candidates.push({ shortId, rank: LAYER_RANK(item), trend: trendPieceScore(item, layerWords), resting: resting.has(shortId) ? 1 : 0 });
   }
   if (candidates.length === 0) return null;
-  candidates.sort((a, b) => b.trend - a.trend || a.rank - b.rank);
+  candidates.sort((a, b) => a.resting - b.resting || b.trend - a.trend || a.rank - b.rank);
 
   const looks = parsed.looks.map(l => ({ ...l, items: Array.isArray(l.items) ? [...l.items] : l.items }));
   let addedAny = false;
@@ -1421,11 +1432,15 @@ export function completeHemShoes(parsed, idMap, allItems, ctx = {}) {
   const usedElsewhere = new Set(externalUsed ? [...externalUsed] : []);
   parsed.looks.forEach(l => (l.items || []).forEach(it => usedElsewhere.add(cleanLookItemId(it))));
   const avoidIds = new Set(pool.filter(s => usedElsewhere.has(shortOf.get(s.id))).map(s => s.id));
+  const restingHem = restingSetOf(ctx);
+  const freshPool = pool.filter(s => !restingHem.has(shortOf.get(s.id)));
   let changed = false;
   const looks = parsed.looks.map(look => {
     if (!Array.isArray(look.items)) return look;
     const resolved = resolveLookItems(look, idMap, allItems);
-    const fixed = fixBootiesUnderHems(resolved, pool, { weather, avoidIds, trendText });
+    let fixed = freshPool.length && freshPool.length < pool.length
+      ? fixBootiesUnderHems(resolved, freshPool, { weather, avoidIds, trendText }) : resolved;
+    if (fixed === resolved) fixed = fixBootiesUnderHems(resolved, pool, { weather, avoidIds, trendText });
     if (fixed === resolved) return look;
     const keep = new Set(fixed.map(it => it.id));
     const items = look.items.filter(li => {
@@ -1726,11 +1741,10 @@ async function runValidatedLooks({
   // gets honored — by adding the layer, never by refusing the look.
   // `how` names the exit for the timing row: "ok" for a clean pass, or the
   // salvage step that made the looks shippable.
-  const completionCtx = { activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds, trendText };
   const restingShort = new Set(restShortIds);
+  const completionCtx = { activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds, trendText, restingShortIds: restingShort };
   const ship = (p, how = "ok") => {
     trace.outcome = how;
-    trace.rested = (p?.looks || []).reduce((n, l) => n + (l.items || []).filter(i => restingShort.has(typeof i === "object" ? i.id : i)).length, 0);
     const completed = completeOfficeCoverage(p, idMap, allItems, completionCtx);
     if (completed) {
       console.warn("[Atelier Validator] Office-coverage completion — added a layer over a short-sleeve/sleeveless top at the office.");
@@ -1740,6 +1754,8 @@ async function runValidatedLooks({
     // so it reads the look she will actually see.
     const hemmed = completeHemShoes(completed || p, idMap, allItems, completionCtx);
     if (hemmed) logAiError("stylist_outfit:hem_shoe", { occasion, weather }, "swapped a bootie under a hem for a shoe that keeps the leg long");
+    // Counted on the look she will SEE — after every completion step.
+    trace.rested = ((hemmed || completed || p)?.looks || []).reduce((n, l) => n + (l.items || []).filter(i => restingShort.has(cleanLookItemId(i))).length, 0);
     // #231 shipped this line as `finish(...)` — the helper calling itself —
     // so every generation that PASSED validation died in a stack overflow
     // after its looks had streamed. resolveIds is what it always meant.
@@ -2110,7 +2126,7 @@ async function runValidatedLooks({
   // coverage intact.
   if (lastParsed?.looks?.length && lastFailures.some(f => f.hard)) {
     const swapped = salvageBySwappingItems(lastParsed, lastFailures, idMap, allItems,
-      { activeExclusions, occasionSlots, weather, forceIncludeIds });
+      { activeExclusions, occasionSlots, weather, forceIncludeIds, restingShortIds: restingShort });
     if (swapped) {
       const recheck = runAllChecks(swapped, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
       if (!recheck.some(f => f.hard)) {
@@ -2158,7 +2174,7 @@ async function runValidatedLooks({
   // salvage so a look missing both gets layer first, then shoe.
   if (lastParsed?.looks?.length && lastFailures.some(f => f.hard && f.type === "include_toggle")) {
     const completed = salvageByAddingIncludes(lastParsed, lastFailures, idMap, allItems,
-      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds });
+      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds, restingShortIds: restingShort });
     if (completed) {
       const recheck = runAllChecks(completed, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
       if (!recheck.some(f => f.hard)) {
@@ -2184,7 +2200,7 @@ async function runValidatedLooks({
   // ship only if the completed looks re-validate clean.
   if (lastParsed?.looks?.length && lastFailures.some(f => f.hard && f.type === "shoes")) {
     const completed = salvageByAddingShoes(lastParsed, lastFailures, idMap, allItems,
-      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds });
+      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds, restingShortIds: restingShort });
     if (completed) {
       const recheck = runAllChecks(completed, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
       if (!recheck.some(f => f.hard)) {

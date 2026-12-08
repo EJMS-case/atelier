@@ -604,6 +604,15 @@ test("office-coverage completion: the layer is ADDED, never demanded — and it 
   // Nothing eligible in the pool → null, the look ships as-is (soft, not a wall).
   const bare = [tank, bottoms, pool[7], pool[8]];
   assert.equal(completeOfficeCoverage(look([tank.id, bottoms.id, shoes, bag]), Object.fromEntries(bare.map(it => [it.id, it.id])), bare, ctx("Cool (40-54°F)")), null);
+
+  // Rotation holds when the app adds the piece: a resting blazer yields to a
+  // fresh one, and is still used when it is the only layer that fits.
+  const restFirst = completeOfficeCoverage(look([tank.id, bottoms.id, shoes, bag]), idMap, pool, { ...ctx("Cool (40-54°F)"), restingShortIds: new Set([coolAdded]) });
+  const restAdded = restFirst.looks[0].items.map(i => i.id).find(id => ![tank.id, bottoms.id, shoes, bag].includes(id));
+  assert.notEqual(restAdded, coolAdded, "a resting layer yields to a fresh one");
+  const onlyOne = [tank, bottoms, woolBlazer, pool[7], pool[8]];
+  const forced = completeOfficeCoverage(look([tank.id, bottoms.id, shoes, bag]), Object.fromEntries(onlyOne.map(it => [it.id, it.id])), onlyOne, { ...ctx("Cool (40-54°F)"), restingShortIds: new Set([woolBlazer.id]) });
+  assert.ok(forced?.looks[0].items.some(i => i.id === woolBlazer.id), "the only layer is used even when resting");
 });
 
 test("a light long sleeve survives a Hot pool — it is the office top that needs no layer", async () => {

@@ -224,7 +224,7 @@ test("only listed files read outfit_logs directly; every wear-record reader goes
   assert.match(src("src/features/stylist/learning.js"), /summarizeOccasionMemory\(\{ logs: wornLooks\(/);
   assert.match(src("src/lib/ai/stylist.js"), /logs: wornRecord \|\| outfitLogs/);
   assert.match(src("src/App.jsx"), /const count = lookHistory\(/, "the fingerprint's stale check counts the list it was built from");
-  assert.match(src("src/App.jsx"), /wornLooks\(plans \|\| \[\], logs \|\| \[\]\)\.forEach/, "the anti-repeat reads the calendar");
+  assert.match(src("src/App.jsx"), /const recentlyWornItems = recentlyWornIds\(record\)/, "the anti-repeat reads the calendar, at the tap");
   assert.match(src("src/App.jsx"), /logs=\{wornRecord\}/, "Shopping's rooms read the worn record");
   assert.match(src("src/App.jsx"), /echoRecord, \{/, "the look echo reads the worn record");
   // A day's occasions are never a look's (owner, 2026-11-12).
@@ -250,4 +250,25 @@ test("nothing writes a piece's wear_count or last_worn; the overlay is the one s
   }
   const sb = readFileSync("src/lib/supabase.js", "utf8");
   assert.match(sb, /const \{ image, pending_sync, wear_count, last_worn, wear_rooms, wear_room_days, \.\.\.rest \} = item;/, "upsert must drop the overlay's wear fields");
+});
+
+// The style read reads the worn record AND the looks she saved without
+// wearing — a builder save is her clearest statement of taste (review,
+// 2026-12-08: reading lookHistory alone dropped every undated save).
+test("the style read keeps her undated saved looks, once, and counts only the dated ones", async () => {
+  let body;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => { body = JSON.parse(init.body); return new Response(JSON.stringify({ content: [{ type: "text", text: "• You anchor in navy" }], usage: {} }), { status: 200, headers: { "content-type": "application/json" } }); };
+  try {
+    const { generateStyleFingerprint } = await import("../src/features/stylist/styleFingerprint.js");
+    const items = ["a", "b", "c", "d"].map(id => ({ id, category: "Tops", subcategory: "Blouses", color: "Navy" }));
+    const logs = [1, 2, 3, 4, 5].map(i => ({ date_worn: `2026-11-0${i}`, garment_ids: ["a", "b"], occasion: "Work" }));
+    logs.push({ date_worn: null, garment_ids: ["c", "d"], source: "builder", occasion: "Dinner" });
+    logs.push({ date_worn: null, garment_ids: ["b", "a"], source: "builder" }); // saved, later worn → once
+    const r = await generateStyleFingerprint({ items, logs, plans: [], apiKey: "sk-test" });
+    const prompt = body.messages[0].content;
+    assert.equal((prompt.match(/^saved \|/gm) || []).length, 1, "the undated save is read, once");
+    assert.match(prompt, /saved \| Dinner \| \[built by you\]/);
+    assert.equal(r.source_count, 5, "source_count counts what App's stale check counts (dated looks)");
+  } finally { globalThis.fetch = realFetch; }
 });
