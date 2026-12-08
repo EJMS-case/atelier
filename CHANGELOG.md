@@ -2,6 +2,23 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — The trend brief says "researched" only when it was — 2026-12-08
+
+### Why
+
+Open item 2.1, still live: the 2026-12-01 brief is stored `web: true` with **no sources**. `usedWeb` was true whenever the search tool was offered, not when a search came back. Style Me, Evaluate's *current* score and the chat all read it as researched, and it would have stood for five weeks.
+
+### Changed
+
+- `briefWasResearched`: a brief is researched only when a `web_search_tool_result` came back with pages AND the brief names its sources. `briefIsVerified` reads a stored brief the same way.
+- `trendBriefIsStale`: an unverified brief goes stale after a day (`UNVERIFIED_RETRY_DAYS`), so the mount refresh retries, still once per device per half-day. The live brief refreshes on her next app open.
+- The prompt block and Style Profile say "written without a live search" rather than "researched" for an unverified brief.
+- The class check in `wear-stats.test`: any new file that reads `outfit_logs` directly fails until it is listed as a saved-look surface or reads the worn record through `lookHistory` / `wornLooks`. No look may be handed the day's occasions. HANDOFF and OPEN_ITEMS are brought up to date.
+
+### Downstream
+
+Efficiency: at most one extra research call a day while the search fails, and none once it succeeds. Effectiveness: the trend reads behind Evaluate's *current* score and every completion's piece choice rest on a verified brief, or say they don't. Speed: unchanged (the refresh runs at mount, off the tap). Education: the trend brief is part of `personalGrounding`, so every surface gets the corrected label.
+
 ## [Unreleased] — The worn record is the calendar, everywhere — 2026-12-08
 
 ### Why

@@ -45,14 +45,31 @@ export function trendBriefIsStale(brief, now = new Date()) {
   if (brief.season !== briefSeasonLabel(now)) return true;
   const at = Date.parse(brief.generated_at || "");
   if (!Number.isFinite(at)) return true;
-  return (now.getTime() - at) / 86400000 > MAX_AGE_DAYS;
+  const ageDays = (now.getTime() - at) / 86400000;
+  // A brief nothing verified retries after a day instead of standing for five
+  // weeks as "what reads current" (open item 2.1, 2026-12-08).
+  if (!briefIsVerified(brief) && ageDays > UNVERIFIED_RETRY_DAYS) return true;
+  return ageDays > MAX_AGE_DAYS;
+}
+
+export const UNVERIFIED_RETRY_DAYS = 1;
+
+// Researched = a search came back with pages AND the brief names where it
+// read them. Either alone is not enough: a reply can cite from memory, and a
+// search can return nothing the reply used.
+export function briefWasResearched({ usedWeb, searched, sources }) {
+  return !!usedWeb && !!searched && Array.isArray(sources) && sources.length > 0;
+}
+export function briefIsVerified(brief) {
+  return brief?.web === true && Array.isArray(brief.sources) && brief.sources.length > 0;
 }
 
 // The prompt block every surface composes in. Guidance, never a rule.
 export function composeTrendBlock(brief) {
   if (!brief?.text) return "";
   const when = brief.generated_at ? new Date(brief.generated_at).toLocaleDateString("en-US", { month: "long", day: "numeric" }) : "";
-  return `WHAT READS CURRENT — ${brief.season || "this season"}${when ? `, researched ${when}` : ""} (taste guidance written to her; her closet and her own preferences always win over a trend, and nothing here is a reason to buy):\n${brief.text}`;
+  const how = briefIsVerified(brief) ? "researched" : "written without a live search";
+  return `WHAT READS CURRENT — ${brief.season || "this season"}${when ? `, ${how} ${when}` : ""} (taste guidance written to her; her closet and her own preferences always win over a trend, and nothing here is a reason to buy):\n${brief.text}`;
 }
 
 // Pull the "•" lines out of a model reply; drop a trailing Sources line into
@@ -109,11 +126,23 @@ Use web search to verify against at least two current, credible fashion sources 
     const res = await anthropicFetch({ ...baseBody, messages }, { apiKey });
     body = await res.json();
   }
+  // Did a search actually come back with pages? Offering the tool is not
+  // research: the brief stored 2026-12-01 was flagged `web: true` with no
+  // sources at all, and every surface read it as "researched" (open item
+  // 2.1). A result block whose content is an error, or none at all, is not.
+  let searched = false;
+  const noteSearches = (b) => {
+    for (const x of b?.content || []) {
+      if (x?.type === "web_search_tool_result" && Array.isArray(x.content) && x.content.length > 0) searched = true;
+    }
+  };
+  noteSearches(body);
   let rounds = 0;
   while (body.stop_reason === "pause_turn" && rounds < 3) {
     messages = [...messages, { role: "assistant", content: body.content }];
     const res = await anthropicFetch({ ...baseBody, ...(usedWeb ? { tools: TOOLS } : {}), messages }, { apiKey });
     body = await res.json();
+    noteSearches(body);
     rounds++;
   }
   // Join text blocks with NOTHING: web-search replies split one sentence
@@ -131,7 +160,7 @@ Use web search to verify against at least two current, credible fashion sources 
     logAiError("trend_brief:parse", { stop_reason: body.stop_reason ?? null, text: textOf(body).slice(0, 2000) }, "unparseable trend brief");
     throw new Error("The trend brief came back empty — try again.");
   }
-  const brief = { text: parsed.text, sources: parsed.sources, season, generated_at: now.toISOString(), web: usedWeb };
+  const brief = { text: parsed.text, sources: parsed.sources, season, generated_at: now.toISOString(), web: briefWasResearched({ usedWeb, searched, sources: parsed.sources }) };
   await sb.saveSettingJson(TREND_BRIEF_KEY, brief);
   return brief;
 }

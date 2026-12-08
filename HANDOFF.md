@@ -10,6 +10,17 @@ it through.
 
 ## Session log
 
+### 2026-12-08 · Black + Brown, Most worn, and the worn-record sweep (#322–#325)
+
+**Owner** reported that "Black + Brown" read as five pieces, and that Most worn was wrong ("I haven't worn some of these in weeks"). She then asked for the family to be swept: *"Check everything. Fix everything. Make sure nothing is broken and nothing negates the other."*
+
+- **#322:** any two colours either side of a "+" read as a pairing (`pairInText`), never as pieces.
+- **#323:** Most worn counts the last 60 days (`ROTATION_DAYS`, shared with Back in Rotation), with each wear in its own look's room. The #n badges are gone.
+- **#324:** her worn record is `lookHistory` / `wornLooks` (calendar + logs). Six readers had read `outfit_logs` alone, which has held 10 looks since August, and had gone quiet with no error: the fingerprint auto-refresh, the 3-day anti-repeat (now garments only), occasion memory (Style Me and `learnedContext`), Style Insights, Shopping's rooms, and the look echo. The fingerprint also read each day as its first look only. Coming Up shows every look.
+- **#325:** the trend brief is "researched" only when a search returned pages AND the brief cites sources (`briefWasResearched`). An unverified brief retries after a day. The live 12-01 brief (web: true, no sources) refreshes on her next app open. `wear-stats.test` now fails any new direct `outfit_logs` reader and any look handed the day's occasions.
+- **Unexplained:** the CHANGELOG entries for #322/#323 were missing from those commits (restored in #324). Check `git show --stat` before merging.
+- `npm run doctor` cannot reach Supabase from a cloud container (fetch failed). Live checks were made with SQL through the connector.
+
 ### 2026-12-07 · ★ between trips, and the "To bring next time" list
 
 **Owner** asked where she adds to and sees her Arizona list. The ★ was trip-only, and the list could only be seen in the next trip's pin sheet. Now Select stars for another closet any time, and **To bring next time** (Home row, ▼ menu) shows each place's list with ☆ to remove and **+ Pick from NYC** (CHANGELOG).

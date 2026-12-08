@@ -33,7 +33,7 @@ import {
 import {
   composeLearnedBlocks, mergeLessons, describeLookLine, describeDateContext, mergeNewSeeds, builtLookLines,
 } from "../src/features/stylist/learning.js";
-import { parseTrendReply, trendBriefIsStale, composeTrendBlock, briefSeasonLabel, shouldAttemptTrendRefresh, REFRESH_RETRY_MS } from "../src/features/stylist/trendBrief.js";
+import { parseTrendReply, trendBriefIsStale, composeTrendBlock, briefSeasonLabel, shouldAttemptTrendRefresh, REFRESH_RETRY_MS, briefWasResearched, briefIsVerified } from "../src/features/stylist/trendBrief.js";
 import { inspirationBrief } from "../src/features/stylist/standard.js";
 import { matchesBrief, vibesFor, describeInspirationRead } from "../src/features/inspiration/inspirationApi.js";
 import { composeShoppingBlock, composeLastGapsBlock } from "../src/features/stylist/learning.js";
@@ -705,8 +705,19 @@ test("the trend brief: parsed from bullets, stale by season or age, composed as 
   assert.match(rejoined.text, /Go deeper this year: espresso, black cherry/);
   assert.ok(!/^• never/m.test(rejoined.text), "a continuation never starts its own bullet");
   const now = new Date("2026-09-10T12:00:00");
-  const fresh = { text: parsed.text, season: briefSeasonLabel(now), generated_at: "2026-09-01T00:00:00Z" };
+  const fresh = { text: parsed.text, season: briefSeasonLabel(now), generated_at: "2026-09-01T00:00:00Z", web: true, sources: ["vogue.com", "harpersbazaar.com"] };
   assert.equal(trendBriefIsStale(fresh, now), false);
+  // A brief nothing verified (the 2026-12-01 one: web true, no sources) is
+  // not "researched", and retries after a day rather than five weeks.
+  const unverified = { ...fresh, sources: [] };
+  assert.equal(briefIsVerified(unverified), false);
+  assert.equal(trendBriefIsStale(unverified, now), true, "nine days old and never verified");
+  assert.equal(trendBriefIsStale({ ...unverified, generated_at: "2026-09-10T06:00:00Z" }, now), false, "a few hours old: wait for the retry window");
+  assert.match(composeTrendBlock(unverified), /written without a live search/);
+  assert.match(composeTrendBlock(fresh), /researched/);
+  assert.equal(briefWasResearched({ usedWeb: true, searched: false, sources: ["vogue.com"] }), false, "offering the tool is not a search");
+  assert.equal(briefWasResearched({ usedWeb: true, searched: true, sources: [] }), false, "a search the reply never cites");
+  assert.equal(briefWasResearched({ usedWeb: true, searched: true, sources: ["vogue.com"] }), true);
   assert.equal(trendBriefIsStale({ ...fresh, season: "summer 2026" }, now), true, "the season turned");
   assert.equal(trendBriefIsStale({ ...fresh, generated_at: "2026-07-20T00:00:00Z" }, now), true, "older than five weeks");
   assert.equal(trendBriefIsStale(null, now), true);

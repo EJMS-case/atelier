@@ -190,3 +190,41 @@ test("lookHistory: logs + every planner look with its own tags, a pin and its lo
   const worn = wornLooks(plans, logs);
   assert.deepEqual(worn.map(r => r.date_worn), [PAST2, PAST, PAST], "no future day, newest first");
 });
+
+// ── The class check (2026-12-08 sweep) ──────────────────────────────────────
+// `outfit_logs` stopped being the worn record in August; six readers kept
+// reading it alone and went quiet without an error (the fingerprint refresh,
+// the anti-repeat, occasion memory, Style Insights, Shopping's rooms, the look
+// echo). Every file that reads the log table is listed here with why it may:
+// a new reader fails until it is either a SAVED-look surface or reads the
+// worn record through lookHistory / wornLooks.
+test("only listed files read outfit_logs directly; every wear-record reader goes through lookHistory", async () => {
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const ALLOWED = {
+    "src/lib/supabase.js": "defines the fetch",
+    "src/App.jsx": "refreshWearData loads plans + logs together; loved looks and the worn ♥ read SAVED looks",
+    "src/components/ItemWearHistory.jsx": "joins logs with planner pins itself (and lists saved looks)",
+    "src/components/LooksView.jsx": "Saved: the saved-look table",
+    "src/components/OutfitHistory.jsx": "History: joins logs with planner looks itself",
+    "src/features/planner/CalendarView.jsx": "the ♥ and displaced looks write SAVED looks",
+    "src/features/profile/StyleProfileView.jsx": "the fingerprint refresh passes plans too",
+    "src/features/stylist/learning.js": "loved / built looks are SAVED looks; occasion memory reads wornLooks",
+  };
+  const files = [];
+  const walk = (d) => { for (const f of readdirSync(d)) { const p = join(d, f); statSync(p).isDirectory() ? walk(p) : /\.(js|jsx)$/.test(f) && files.push(p); } };
+  walk("src");
+  const readers = files.filter(f => /fetchOutfitLogs\(|wearData\.logs/.test(readFileSync(f, "utf8")));
+  for (const f of readers) assert.ok(ALLOWED[f], `${f} reads outfit_logs directly — read the worn record through wornLooks/lookHistory, or list it here with why`);
+  // The readers that once read the logs alone now read the shared record.
+  const src = (f) => readFileSync(f, "utf8");
+  assert.match(src("src/features/stylist/styleFingerprint.js"), /lookHistory\(plans, logs\)/);
+  assert.match(src("src/features/stylist/learning.js"), /summarizeOccasionMemory\(\{ logs: wornLooks\(/);
+  assert.match(src("src/lib/ai/stylist.js"), /logs: wornRecord \|\| outfitLogs/);
+  assert.match(src("src/App.jsx"), /const count = lookHistory\(/, "the fingerprint's stale check counts the list it was built from");
+  assert.match(src("src/App.jsx"), /wornLooks\(plans \|\| \[\], logs \|\| \[\]\)\.forEach/, "the anti-repeat reads the calendar");
+  assert.match(src("src/App.jsx"), /logs=\{wornRecord\}/, "Shopping's rooms read the worn record");
+  assert.match(src("src/App.jsx"), /echoRecord, \{/, "the look echo reads the worn record");
+  // A day's occasions are never a look's (owner, 2026-11-12).
+  for (const f of files) assert.doesNotMatch(src(f), /occasions:\s*p\.occasions\b/, `${f} hands a look the day's occasions`);
+});
