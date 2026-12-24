@@ -20,6 +20,7 @@ import { nyToday } from "../../lib/time.js";
 import { asArray, tagsFor } from "../../lib/multitag.js";
 import TrimmedImage from "../../components/TrimmedImage.jsx";
 import { normalizeBoxToContent, aspectLockedResize } from "./boxMath.js";
+import { MULTI_SLOTS, addToSlot, boxSlotFor } from "./slots.js";
 import { PALETTE as SHARED_PALETTE } from "../../constants/palette.js";
 import Thumb from "../../components/Thumb.jsx";
 import ClearableInput from "../../components/ClearableInput.jsx";
@@ -64,14 +65,6 @@ const SLOTS = [
 const COMFORT_CATS = new Set(["Athleisure", "Loungewear"]);
 const isComfortItem = (it) => COMFORT_CATS.has(it?.category);
 
-// Slots that accept multiple items at once. Every slot except dress is
-// multi: tops layer (tank under blouse under cardigan), bottoms can stage
-// shorts-under-skirt or alternatives side-by-side, outerwear layers
-// (cardigan under coat), accessories stack (necklace + earrings +
-// bracelet), belts read as "options to compare" like shoes and bags. Dress
-// stays single because you can only wear one.
-const MULTI_SLOTS = new Set(["top", "bottom", "outerwear", "swim", "shoes", "bag", "belt", "accessory"]);
-
 // Stable key for per-instance state (positions, zOrders, autoFitted) so each
 // item in a multi-slot has its own canvas slot.
 const posKey = (slot, itemId) => `${slot}__${itemId}`;
@@ -81,6 +74,7 @@ const posKey = (slot, itemId) => `${slot}__${itemId}`;
 // like a dress (full-body base layer), so they take the dress z. Unknown
 // slots fall back to 3 at each use site.
 const DEFAULT_Z = { outerwear: 1, dress: 2, set: 2, swim: 2, top: 3, bottom: 2, belt: 4, bag: 4, shoes: 5, accessory: 6 };
+const defaultZ = (slot, item) => DEFAULT_Z[boxSlotFor(slot, item)] ?? 3;
 
 // ── The evaluation card's parts ─────────────────────────────────────────────
 // "JUST NOW" / "12 MIN AGO" / "2 H AGO" / "3 D AGO" — the card is kept per
@@ -378,10 +372,16 @@ export default function SilhouetteBuilder({
 
   // Default position for an item, with a per-instance offset for multi-slots
   // so stacking items don't perfectly overlap on first render.
-  function defaultPosFor(slot, itemId) {
-    const base = DEFAULT_POSITIONS[slot] || { x: 10, y: 10, w: 40, h: 40 };
+  function defaultPosFor(slot, item) {
+    const itemId = item.id;
+    const boxSlot = boxSlotFor(slot, item);
+    const base = DEFAULT_POSITIONS[boxSlot] || { x: 10, y: 10, w: 40, h: 40 };
     if (!MULTI_SLOTS.has(slot)) return base;
-    const ids = asArray(selections[slot]);
+    // Stagger only against pieces that share this box: a set's top and pant
+    // each have their own.
+    const ids = pickedItems
+      .filter(p => p.slot === slot && boxSlotFor(slot, p.item) === boxSlot)
+      .map(p => p.item.id);
     const idx = ids.indexOf(itemId);
     if (idx <= 0) return base;
     // Stagger each subsequent item by a small offset so they're individually grabbable.
@@ -397,9 +397,9 @@ export default function SilhouetteBuilder({
   // so there's no whitespace around the visible item — eliminates the dead
   // negative space that made the resize handle hard to find. Keyed per
   // (slot, itemId) so multi-slot items each fit independently.
-  function fitBoxToImage(slot, itemId, naturalW, naturalH) {
+  function fitBoxToImage(slot, item, naturalW, naturalH) {
     if (!naturalW || !naturalH) return;
-    const key = posKey(slot, itemId);
+    const key = posKey(slot, item.id);
     if (autoFitted.has(key)) {
       // Already placed (restored from a saved layout, or user-touched). Don't
       // re-fit — but DO shrink the box to the rect the contained image actually
@@ -424,7 +424,7 @@ export default function SilhouetteBuilder({
     if (!rect?.width) return;
     const imgAR = naturalW / naturalH;
     setPositions(prev => {
-      const cur = prev[key] || DEFAULT_POSITIONS[slot] || { x:10, y:10, w:40, h:40 };
+      const cur = prev[key] || DEFAULT_POSITIONS[boxSlotFor(slot, item)] || { x:10, y:10, w:40, h:40 };
       let widthPx = (cur.w / 100) * rect.width;
       // Don't stretch a piece past its own resolution. Once the box started
       // hugging the garment (rather than its transparent padding) each piece
@@ -592,13 +592,12 @@ export default function SilhouetteBuilder({
       const next = { ...prev };
       entry.members.forEach(m => {
         const slot = naturalSlotFor(m);
-        const isMulti = MULTI_SLOTS.has(slot);
         const cur = [...asArray(next[slot])];
         if (removing) {
           const filtered = cur.filter(x => x !== m.id);
           if (filtered.length) next[slot] = filtered; else delete next[slot];
         } else if (!cur.includes(m.id)) {
-          next[slot] = isMulti ? [...cur, m.id] : [m.id];
+          next[slot] = addToSlot(slot, cur, m.id);
         }
       });
       return next;
@@ -637,7 +636,10 @@ export default function SilhouetteBuilder({
     if (!seen || !fresh.length) return;
     if (seen.size === 0 && fresh.length === keys.length && keys.length > 1) return;
     setZOrders(prev => {
-      const zOf = (k) => prev[k] ?? DEFAULT_Z[pickedItems.find(p => posKey(p.slot, p.item.id) === k)?.slot] ?? 3;
+      const zOf = (k) => {
+        const p = pickedItems.find(x => posKey(x.slot, x.item.id) === k);
+        return prev[k] ?? defaultZ(p.slot, p.item);
+      };
       let top = Math.max(0, ...keys.filter(k => !fresh.includes(k)).map(zOf));
       const next = { ...prev };
       for (const k of fresh) next[k] = ++top;
@@ -650,14 +652,13 @@ export default function SilhouetteBuilder({
   const togglePick = (slot, id) => {
     setSelections(prev => {
       const cur = asArray(prev[slot]);
-      const isMulti = MULTI_SLOTS.has(slot);
       if (cur.includes(id)) {
         const next = cur.filter(x => x !== id);
         const out = { ...prev };
         if (next.length) out[slot] = next; else delete out[slot];
         return out;
       }
-      return { ...prev, [slot]: isMulti ? [...cur, id] : [id] };
+      return { ...prev, [slot]: addToSlot(slot, cur, id) };
     });
   };
 
@@ -667,8 +668,8 @@ export default function SilhouetteBuilder({
   function buildLayoutData() {
     return pickedItems.map(p => {
       const key = posKey(p.slot, p.item.id);
-      const pos = positions[key] || defaultPosFor(p.slot, p.item.id);
-      const z = zOrders[key] ?? DEFAULT_Z[p.slot] ?? 3;
+      const pos = positions[key] || defaultPosFor(p.slot, p.item);
+      const z = zOrders[key] ?? defaultZ(p.slot, p.item);
       return { id: p.item.id, x: pos.x, y: pos.y, w: pos.w, h: pos.h, z, ...(flips.has(key) ? { flip: true } : {}) };
     });
   }
@@ -891,7 +892,7 @@ export default function SilhouetteBuilder({
         if (cur.length) next[outEntry.slot] = cur; else delete next[outEntry.slot];
       }
       const cur = asArray(next[inSlot]);
-      if (!cur.includes(inItem.id)) next[inSlot] = MULTI_SLOTS.has(inSlot) ? [...cur, inItem.id] : [inItem.id];
+      next[inSlot] = addToSlot(inSlot, cur, inItem.id);
       return next;
     });
     setAppliedMoves(prev => new Set([...prev, key]));
@@ -962,8 +963,8 @@ export default function SilhouetteBuilder({
       <div ref={canvasRef} style={{ position: "relative", isolation: "isolate", width: "100%", aspectRatio: "3/4", background: "#FFFFFF", borderRadius: 10, marginBottom: 6, overflow: "hidden", touchAction: "none" }}>
         {pickedItems.map(({ slot, item }) => {
           const key = posKey(slot, item.id);
-          const pos = positions[key] || defaultPosFor(slot, item.id);
-          const z = zOrders[key] ?? DEFAULT_Z[slot] ?? 3;
+          const pos = positions[key] || defaultPosFor(slot, item);
+          const z = zOrders[key] ?? defaultZ(slot, item);
           const isActive = activeCanvasKey === key;
           return (
             <div key={key}
@@ -1009,7 +1010,7 @@ export default function SilhouetteBuilder({
                   alt=""
                   onLoad={(meta) => {
                     imgDims.current[key] = { w: meta.naturalWidth, h: meta.naturalHeight };
-                    fitBoxToImage(slot, item.id, meta.naturalWidth, meta.naturalHeight);
+                    fitBoxToImage(slot, item, meta.naturalWidth, meta.naturalHeight);
                   }}
                   style={{ width: "100%", height: "100%", objectFit: "contain", pointerEvents: "none", display: "block", transform: flips.has(key) ? "scaleX(-1)" : undefined }}
                 />

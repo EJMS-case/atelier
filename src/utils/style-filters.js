@@ -239,7 +239,7 @@ const SET_BOTTOM_RE = /\b(pant|pants|trouser|trousers|short|shorts|skirt|skort|l
 // "Only Jeans" toggle ban a short-sleeve set top. Mirrors the TOP-before-
 // BOTTOM ordering in slotForItem / styling-validator.
 const SET_TOP_RE = /\b(top|tank|tee|shirt|blouse|hoodie|sweatshirt|zip|bra|crop|cami|sleeve)\b/i;
-function coversLowerHalf(it) {
+export function coversLowerHalf(it) {
   const slot = slotForItem(it);
   if (slot === "bottom" || slot === "dress") return true;
   if (slot === "set") {

@@ -17,6 +17,7 @@ import {
   normalizeBoxToContent,
   aspectLockedResize,
 } from "../src/features/builder/boxMath.js";
+import { addToSlot, boxSlotFor } from "../src/features/builder/slots.js";
 
 // The builder canvas is 3:4 portrait; use a realistic phone size.
 const CW = 390, CH = 520;
@@ -164,4 +165,23 @@ test("edge beats floor: a box already past the edge is pulled back in, not froze
   const over = { x: 30, y: 40, w: 85.33, h: 8 }; // what the old math saved
   const next = aspectLockedResize({ startPos: over, cW: CW, cH: CH, imgAR, dx: 0, dy: 0 });
   assert.ok(next.x + next.w <= 100 + 1e-9);
+});
+
+// ── Slots: a set of two rows ─────────────────────────────────────────────────
+// Owner, 2026-12-24: "only one piece of the set appeared in builder mode." Her
+// Popflex top and pant are both category "Sets", so both go to the SET slot.
+
+test("addToSlot: the SET slot keeps both halves; a dress still replaces", () => {
+  assert.deepEqual(addToSlot("set", addToSlot("set", [], "top"), "pant"), ["top", "pant"]);
+  assert.deepEqual(addToSlot("set", ["top"], "top"), ["top"]);
+  assert.deepEqual(addToSlot("dress", ["a"], "b"), ["b"]);
+});
+
+test("boxSlotFor: a set's halves land as a top and a bottom, a whole set keeps the full box", () => {
+  const set = (name, extra = {}) => ({ category: "Sets", subcategory: "Day Sets", set_id: "s", is_separable: false, name, ...extra });
+  // Her live rows.
+  for (const n of ["Go with the Flow Top", "Fast Break Zip-Up", "Striped Diamond Eyes Cropped Hoodie", "Anna Top"]) assert.equal(boxSlotFor("set", set(n)), "top", n);
+  for (const n of ["Go with the Flow Pant", "Fast Break Skort", "Striped Diamond Eyes High Waist Shorts", "Anna Short"]) assert.equal(boxSlotFor("set", set(n)), "bottom", n);
+  for (const n of ["Black Set", "Ponte Knit Set", "CozyChic Ultra Lite Contrast Ribbed Cardigan & Pants"]) assert.equal(boxSlotFor("set", set(n)), "set", n);
+  assert.equal(boxSlotFor("shoes", { category: "Shoes" }), "shoes");
 });
