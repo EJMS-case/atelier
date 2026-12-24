@@ -52,6 +52,10 @@ const wardrobe = [
   ...buildWardrobe({ closetId: NYC_CLOSET }),
   ...buildWardrobe({ closetId: AZ_CLOSET }).map(it => ({ ...it, id: `az-${it.id}` })),
   ...buildDuplicatedSet().items,
+  // A set whose two rows are BOTH category "Sets", like her Popflex set: they
+  // share the builder's one SET slot.
+  { id: "fx-flow-top", name: "Go with the Flow Top", category: "Sets", subcategory: "Day Sets", closet_id: NYC_CLOSET, set_id: "fx-set-flow", is_separable: false },
+  { id: "fx-flow-pant", name: "Go with the Flow Pant", category: "Sets", subcategory: "Day Sets", closet_id: NYC_CLOSET, set_id: "fx-set-flow", is_separable: false },
 ].map(it => ({ ...it, color: "Black", brand: "Fixture", image: `https://ljcwsrfmojbjdveefoqa.supabase.co/storage/v1/object/public/wardrobe-images/${it.id}?v=1`, wear_count: 0 }))
  // The Arizona piece the saved look is made of gets a name that occurs NOWHERE
  // else in the fixture. The wardrobe deliberately mirrors the same vocabulary
@@ -961,6 +965,30 @@ await check("Builder → a newly picked piece lands on top and is the active pie
   if (state.count !== before + 1) throw new Error(`the pick did not add a piece to the canvas (${before} → ${state.count})`);
   if (Number.isNaN(state.activeZ)) throw new Error("the new piece is not the active piece — no dashed outline");
   if (state.activeZ !== state.max || state.ties !== 1) throw new Error(`the new piece is not alone on top (z ${state.activeZ}, top ${state.max}, ${state.ties} at the top)`);
+});
+
+// Owner, 2026-12-24: "I went to add a set in my Arizona closet and only one
+// piece of the set appeared in builder mode."
+await check("Builder → tapping a set puts every piece of it on the canvas, top above pant", async () => {
+  const boxes = () => page.evaluate(() => [...document.querySelectorAll("[data-resize]")].map(h => {
+    const b = h.parentElement;
+    return { key: `${b.style.left}|${b.style.top}`, top: parseFloat(b.style.top) };
+  }));
+  const before = (await boxes()).length;
+  const tapped = await page.evaluate(async () => {
+    const sheet = [...document.querySelectorAll("div")].find(d => d.style.height === "68vh");
+    [...sheet.querySelectorAll("button")].find(b => /^SET/.test(b.textContent.trim()))?.click();
+    await new Promise(r => setTimeout(r, 400));
+    const card = [...sheet.querySelectorAll("button")].find(b => /2 pcs/.test(b.textContent) && /Day Sets/.test(b.textContent));
+    card?.click();
+    return !!card;
+  });
+  if (!tapped) throw new Error("the SET picker does not offer the two-row set");
+  await page.waitForTimeout(700);
+  const after = await boxes();
+  if (after.length !== before + 2) throw new Error(`the set added ${after.length - before} of its 2 pieces`);
+  const [top, pant] = after.filter(b => b.top === 12 || b.top === 42).slice(-2);
+  if (!top || !pant || top.top >= pant.top) throw new Error(`the set's halves are not laid out top above pant (${JSON.stringify(after)})`);
   // Close the picker, then leave the builder so the remaining screens start
   // from the Saved list.
   await page.evaluate(() => {

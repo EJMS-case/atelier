@@ -2,6 +2,40 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — A set of two rows puts both on the builder canvas — 2026-12-24
+
+### Why
+
+Owner: *"I went to add a set in my Arizona closet and only one piece of the set appeared in builder mode."*
+
+Her Popflex top and pant are both filed under category "Sets", so both belong to the builder's SET slot, and that slot held one piece: the pant replaced the top. The card counted 2 pcs and could never read as fully picked. Live: 4 sets are filed this way (Popflex in Arizona; Fast Break Purple, L*Space and Tularosa in NYC). The other sets are filed as Athleisure, Tops or Bottoms, whose slots already hold several, so they worked.
+
+### Changed
+
+- **The SET slot holds several pieces**, like every slot but Dress. The rule and its one `addToSlot` live in `features/builder/slots.js`, used by the set tap, the single tap and an applied evaluator move.
+- **A set's halves land as a top and a bottom** (`boxSlotFor`), not both in the full-length box. A two-piece photographed as one keeps the full box.
+- Reopening a look that holds both halves keeps both; it silently dropped the second, and a save would have written the loss back. Live: no saved look or planned day holds two "Sets" pieces, so nothing was lost.
+- Tapping a second one-piece set now adds it beside the first instead of replacing it, the way shoes and bags do. Tap the first again to take it off.
+
+### Readers checked
+
+- `MULTI_SLOTS` → `initialSelections` (reopen), `defaultPosFor`, and `addToSlot`'s three callers (`toggleSet`, `togglePick`, `applyMove`). All in the builder.
+- `DEFAULT_POSITIONS` / `DEFAULT_Z` → `defaultPosFor`, `fitBoxToImage`, the canvas, the new-piece-on-top effect, `buildLayoutData`. All read through `boxSlotFor`. Slots other than SET get the same box as before.
+- `coversLowerHalf` (`style-filters.js`) is exported, not changed. Its other reader is the "Only …" toggles.
+- `slotForItem` is unchanged, so the sampler, packer, trips and validator are too. Saved cards draw `layout_data` or `buildCollageLayout`, which already reads a set's halves by name.
+
+### Nothing undone
+
+- 2026-10-04 (a new piece lands on top and is active), 2026-10-02 (a piece sent behind still paints) and ⇋ Flip: their walk steps pass.
+- Saved arrangements restore by piece id and keep their own boxes and order.
+
+### Downstream
+
+- **Efficiency:** no new calls, no prompt change.
+- **Effectiveness:** Evaluate, the chat and the saved look now see the whole set. Generation is untouched.
+- **Speed:** unchanged.
+- **Education:** a saved set teaches as both its pieces, not half of it.
+
 ## [Unreleased] — An independent review of today's five PRs, and a gate before every merge — 2026-12-08
 
 ### Why
