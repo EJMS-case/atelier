@@ -2,6 +2,39 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — The iPhone widget reads the planner, and opens on the day — 2026-12-24
+
+### Why
+
+Owner: *"Without a big pull and tokens from Claude chat, can the atelier app send the widget information when things are saved? When I click the widget, can it open atelier to the calendar day in which the outfit is selected?"*
+
+The "Atelier Today" widget was filled once a morning by a scheduled Claude session, so a look saved at night showed up the next day.
+
+### Changed
+
+- **Migration 0041 (applied live 2026-12-24): `widget_outfits(feed_token)`**, the 0040 pattern: one security-definer function, no policy, no table grant. It returns dates, occasions, piece names and photo file names for 14 days either side of today, only for the code in `user_settings.widget_feed`.
+- **Edge function `widget-feed`** (deployed) serves it at an address the widget can GET with no key. It asks as `anon`; the database checks the code. She agreed to the address needing no login (2026-12-24). To turn it off: delete the `widget_feed` row.
+- **`#day=YYYY-MM-DD` opens the Planner on that day** (`features/planner/dayLink.js`), cold or with Atelier already open.
+
+### Readers checked
+
+- `plannerFocusDay` → `CalendarView`'s `focusDay`, read once on mount and consumed. Set by Home's `onOpenDay`, the Edit screen's `onOpenDay`, and now the link. The first two are unchanged; `key={plannerLinkKey}` only changes on a day link that arrives while the app is open.
+- `view` / `viewRef` initial value → `setView` and the closet scroll restore. A `#wish=` still wins and lands on the wish list.
+- `window.location.hash` → `main.jsx` (`#list=`, renders instead of App) and `#wish=`. `dayFromHash` matches neither.
+- `planned_outfits.outfits` and `wardrobe_items` are only read by the new function.
+
+### Nothing undone
+
+- 0026–0031 and 0038: every table stays pinned to her and `anon` holds no table grant.
+- The planner still loads only the grid it shows; a linked day opens its own month.
+
+### Downstream
+
+- **Efficiency:** no AI call. The daily Claude session that fed the widget is retired.
+- **Effectiveness:** the widget shows what the calendar holds. Generation is untouched.
+- **Speed:** nothing added to a save; about 1 KB in the boot chunk.
+- **Education:** none. The widget only reads.
+
 ## [Unreleased] — A set of two rows puts both on the builder canvas — 2026-12-24
 
 ### Why

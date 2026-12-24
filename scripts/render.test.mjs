@@ -1486,6 +1486,31 @@ await check("Trip active → ▼ › NYC browses the NYC closet; ← Trip closet
   }
 });
 
+// The iPhone widget links to #day=<iso> (owner, 2026-12-24): the Planner opens
+// on that day, from a cold start and while Atelier is already open.
+await check("Widget → #day= opens the Planner on that day, cold and already open", async () => {
+  const opened = async () => {
+    for (let i = 0; i < 40; i++) {
+      await page.waitForTimeout(250);
+      const r = await page.evaluate(() => ({ day: !!document.querySelector('[aria-label="Next outfit"]'), hash: location.hash }));
+      if (r.day) return r;
+    }
+    return null;
+  };
+  // The query makes this a real load, not a hash change on the open page.
+  await page.goto("http://localhost:4322/?cold#day=" + PLANS[0].date, { waitUntil: "domcontentloaded" });
+  const cold = await opened();
+  if (!cold) throw new Error("#day= did not open the day");
+  if (cold.hash) throw new Error("the day stayed in the address bar");
+  await page.goto("http://localhost:4322/", { waitUntil: "domcontentloaded" });
+  await page.waitForTimeout(1500);
+  for (const from of ["Home", "the Planner itself"]) {
+    await page.evaluate((d) => { location.hash = "#day=" + d; }, PLANS[0].date);
+    await page.waitForTimeout(100);
+    if (!(await opened())) throw new Error(`a day link did not open the day from ${from}`);
+  }
+});
+
 await check("Shared wish list → #list= opens read-only, signed out; a dead link says so", async () => {
   await page.goto("http://localhost:4322/#list=walk-share-token-0123456789abcdef", { waitUntil: "domcontentloaded" });
   await page.reload({ waitUntil: "domcontentloaded" });

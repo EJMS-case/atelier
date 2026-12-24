@@ -4,6 +4,7 @@ import { restoreScroll } from "./utils/restoreScroll.js";
 // generateAndAppendLooks) so the AI chunk stays off the cold-start path —
 // only the small feedback helpers are imported statically here.
 import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/stylist/feedback.js";
+import { dayFromHash } from "./features/planner/dayLink.js";
 import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
 import { deriveWearStats, applyWearStats, lookHistory, wornLooks, recentlyWornIds } from "./features/wear/wearApi.js";
 import { FINGERPRINT_REFRESH_EVERY } from "./features/profile/learningHealth.js";
@@ -195,13 +196,16 @@ export default function App() {
   const [addSeed, setAddSeed] = useState(null);
   const [pendingWish, setPendingWish] = useState(() =>
     typeof window !== "undefined" && window.location.hash.startsWith("#wish=") ? window.location.hash : null);
+  // The iPhone widget opens Atelier at #day=<iso> (features/planner/dayLink.js):
+  // the Planner, on that day.
+  const [linkedDay] = useState(() => typeof window !== "undefined" ? dayFromHash(window.location.hash) : null);
   useEffect(() => {
-    if (pendingWish) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    if (pendingWish || linkedDay) window.history.replaceState(null, "", window.location.pathname + window.location.search);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [view,       setViewRaw]    = useState(() => pendingWish ? "shop" : "home");
+  const [view,       setViewRaw]    = useState(() => pendingWish ? "shop" : linkedDay ? "planner" : "home");
   const closetScrollRef = useRef(0);
-  const viewRef = useRef(pendingWish ? "shop" : "home");
+  const viewRef = useRef(pendingWish ? "shop" : linkedDay ? "planner" : "home");
   const cancelClosetRestoreRef = useRef(null);
   const setView = useCallback((v) => {
     // Save scroll position when leaving closet. Read here, in the click
@@ -274,7 +278,22 @@ export default function App() {
   // Where an "In Your Looks" row sends her (owner, 2026-09-18): the Planner
   // opened ON that day, or Saved scrolled TO that look. Each screen consumes
   // its focus on mount so a later plain open of Planner/Saved starts clean.
-  const [plannerFocusDay, setPlannerFocusDay] = useState(null); // iso date
+  const [plannerFocusDay, setPlannerFocusDay] = useState(linkedDay); // iso date
+  // A day link that lands while Atelier is already open in that tab. The
+  // Planner reads its focus day on mount, so the key remounts it.
+  const [plannerLinkKey, setPlannerLinkKey] = useState(0);
+  useEffect(() => {
+    const onHash = () => {
+      const day = dayFromHash(window.location.hash);
+      if (!day) return;
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      setPlannerFocusDay(day);
+      setPlannerLinkKey(k => k + 1);
+      setView("planner");
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [setView]);
   const [plannerFocusTrip, setPlannerFocusTrip] = useState(null); // trips row — Home's "your trip started" card opens it
   const [savedFocusLook, setSavedFocusLook] = useState(null);   // outfit_logs id
   // Remember which view launched the EditItem flow so Save/Back/Delete
@@ -2816,6 +2835,7 @@ export default function App() {
             <h2 style={s.pageTitle}>Planner</h2>
           </div>
           <CalendarView
+            key={plannerLinkKey}
             available={available}
             wardrobe={wardrobe}
             closets={closets}
