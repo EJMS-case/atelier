@@ -21,6 +21,13 @@ Owner: *"Can you include the weather selected and anything I put in the occasion
 
 - 0026–0031, 0038, 0041: no policy or table grant is added; a wrong code still gets null (checked live). Live feed: 11 looks, 9 with a typed plan.
 
+### Downstream
+
+- **Efficiency:** no AI call; two short fields per look.
+- **Effectiveness:** the widget says what the day is for and its weather. Generation is untouched.
+- **Speed:** nothing added to the app.
+- **Education:** none. The widget only reads.
+
 ## [Unreleased] — The iPhone widget reads the planner, and opens on the day — 2026-12-24
 
 ### Why
