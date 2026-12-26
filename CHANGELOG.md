@@ -2,6 +2,37 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — The widget draws each look as she arranged it, and the day link goes live — 2026-12-26
+
+### Why
+
+Owner: *"Do you think it can show the outfit like it does in planner view? The way I arrange it?"*, then *"you can remove the jewelry. Keep stockings!"* And a tap on the widget opened Home, not the day: the 12-24 day link had never been merged.
+
+### Changed
+
+- **Migration 0043 (applied live 2026-12-26)** replaces `widget_outfits` in place. Each look also carries `a`: her arrangement, back to front, as `[piece key, x, y, w, h, flip]` in percent of the builder's 3:4 canvas; null when the day has no hand-made one. Only builder layouts count (every entry has a `z`), the same test `EditorialCollage` makes.
+- **Jewelry is left out of the feed** (Accessories filed as earrings, necklaces, jewelry, brooches, bracelets, rings). Stockings, belts, bags and scarves stay. The app itself still shows jewelry everywhere.
+- **`#day=` and migrations 0041–0042 (entries below) merge with this.** Both migrations were already live.
+
+### Readers checked
+
+- `widget_outfits` → the `widget-feed` edge function (passes the reply through, no change) → the "Atelier Today" widget, which draws `a` in every Home Screen size and falls back to even tiles when it is null. No reader in `src/`.
+- `planned_outfits.layout_data` / `outfit_logs.layout_data`: read only, in `CalendarView.layoutFor`'s order (the plan's, else its log's).
+- `plannerFocusDay`, `view` / `viewRef`, `window.location.hash`: as named in the 12-24 entry; rechecked after merging the two audit PRs.
+
+### Nothing undone
+
+- 0026–0031, 0038, 0041, 0042: the code check, the 14-day window and the grants are unchanged; no table is opened.
+- 10-04 planner square: untouched. The widget copies what it shows. The collage engine still never drops a piece; the jewelry choice lives in the feed alone.
+- Live rows: 11 looks in the window, all 11 with an arrangement that places every piece the look lists; a wrong code still gets null.
+
+### Downstream
+
+- **Efficiency:** no AI call; about 30 bytes per piece in the feed.
+- **Effectiveness:** the widget and the planner show the same look. Generation is untouched.
+- **Speed:** about 1 KB in the boot chunk, for the day link.
+- **Education:** none. The widget only reads.
+
 ## [Unreleased] — Code audit, part 2: the clean-up — 2026-12-26
 
 ### Why
@@ -133,6 +164,66 @@ Owner's screenshot: *"Remove.bg error: API Sunset."* Remove.bg shut its API on 2
 - **Effectiveness:** store photos cut again; unsure ones keep the original.
 - **Speed:** about half a second on a desktop, against about 20 s for the model.
 - **Education:** none. No styling surface reads this.
+
+## [Unreleased] — The widget shows the weather and what she typed — 2026-12-25
+
+### Why
+
+Owner: *"Can you include the weather selected and anything I put in the occasion?"*
+
+### Changed
+
+- **Migration 0042 (applied live 2026-12-25)** replaces `widget_outfits` in place. Each look also carries `w` (the weathers she picked, plural first) and `c` (the day's `notes`: the builder's "What you're doing" line). Code check, 14-day window and grants are unchanged. 0041 kept notes out on purpose; she asked for them, so the feed address now shows those lines too.
+
+### Readers checked
+
+- `widget_outfits` → the `widget-feed` edge function (passes the reply through, no change) → the "Atelier Today" widget. No other readers.
+- `planned_outfits.notes` / `weather` / `weathers`: read only, as `tagsFor` reads them.
+
+### Nothing undone
+
+- 0026–0031, 0038, 0041: no policy or table grant is added; a wrong code still gets null (checked live). Live feed: 11 looks, 9 with a typed plan.
+
+### Downstream
+
+- **Efficiency:** no AI call; two short fields per look.
+- **Effectiveness:** the widget says what the day is for and its weather. Generation is untouched.
+- **Speed:** nothing added to the app.
+- **Education:** none. The widget only reads.
+
+## [Unreleased] — The iPhone widget reads the planner, and opens on the day — 2026-12-24
+
+### Why
+
+Owner: *"Without a big pull and tokens from Claude chat, can the atelier app send the widget information when things are saved? When I click the widget, can it open atelier to the calendar day in which the outfit is selected?"*
+
+The "Atelier Today" widget was filled once a morning by a scheduled Claude session, so a look saved at night showed up the next day.
+
+### Changed
+
+- **Migration 0041 (applied live 2026-12-24): `widget_outfits(feed_token)`**, the 0040 pattern: one security-definer function, no policy, no table grant. It returns dates, occasions, piece names and photo file names for 14 days either side of today, only for the code in `user_settings.widget_feed`.
+- **Edge function `widget-feed`** (deployed) serves it at an address the widget can GET with no key. It asks as `anon`; the database checks the code. She agreed to the address needing no login (2026-12-24). To turn it off: delete the `widget_feed` row.
+- **`#day=YYYY-MM-DD` opens the Planner on that day** (`features/planner/dayLink.js`), cold or with Atelier already open.
+
+### Readers checked
+
+- `plannerFocusDay` → `CalendarView`'s `focusDay`, read once on mount and consumed. Set by Home's `onOpenDay`, the Edit screen's `onOpenDay`, and now the link. The first two are unchanged; `key={plannerLinkKey}` only changes on a day link that arrives while the app is open.
+- `view` / `viewRef` initial value → `setView` and the closet scroll restore. A `#wish=` still wins and lands on the wish list.
+- `window.location.hash` → `main.jsx` (`#list=`, renders instead of App) and `#wish=`. `dayFromHash` matches neither.
+- `planned_outfits.outfits` and `wardrobe_items` are only read by the new function.
+
+### Nothing undone
+
+- 0026–0031 and 0038: every table stays pinned to her and `anon` holds no table grant.
+- The planner still loads only the grid it shows; a linked day opens its own month.
+
+### Downstream
+
+- **Efficiency:** no AI call. The daily Claude session that fed the widget is retired.
+- **Effectiveness:** the widget shows what the calendar holds. Generation is untouched.
+- **Speed:** nothing added to a save; about 1 KB in the boot chunk.
+- **Education:** none. The widget only reads.
+
 
 ## [Unreleased] — A set of two rows puts both on the builder canvas — 2026-12-24
 

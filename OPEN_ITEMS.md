@@ -36,6 +36,7 @@ When an item closes, delete it here and record it in CHANGELOG. When something n
 
 ## 3. Watch on your phone (confirms recent fixes, nothing to build)
 
+- **12-26 (widget):** the Atelier Today widget should show each outfit laid out as in the Planner, without jewelry. Tap the outfit: Atelier opens on that day, in the browser. A look saved for today shows up by itself, usually within the hour.
 - **12-26 (audit):** Trip styling should finish with a look on every open day. No Style Me look should come without shoes; if one does, screenshot it. On a trip, Home and Style Me should show that place's weather. A ★, wish or preference that can't reach the cloud now says so.
 - **12-26 (background removal):** Edit › Remove Background on the Hailee cardigan and the Hailee joggers should cut each in a second or two; then Save Changes. Or do both at once: Settings › Photo Backgrounds › Remove Backgrounds. White on white, pale pieces and silver go to the slower backup model, which can still fail on the phone. If one does, tell a session: the reason is now logged (`ai_errors`, kind `bg_removal`).
 - **12-24 (sets in the builder):** SET › Popflex Go with the Flow should put the top and the pant on the canvas, top above pant, and the card should turn solid black.
@@ -68,7 +69,7 @@ When an item closes, delete it here and record it in CHANGELOG. When something n
 - A saved look reopened from Saved carries no Style Me card. Storing it would need a migration (#273).
 - A day's saved arrangement round-trips for its first look only.
 - The look-back has no week window. Judged too few looks to rank (#257).
-- The backup tables stay, by your choice (10-10). The next migration number is **0041** (0040, the wish-list share link, is applied live).
+- The backup tables stay, by your choice (10-10). The next migration number is **0044** (0041–0043, the widget feed, are applied live).
 - `gn_games` / `gn_players` belong to another app on the same project and are left alone.
 
 ## 5. Closed since the last handoff, so don't reopen
