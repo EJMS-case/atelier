@@ -2,6 +2,40 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Code audit, part 2: the clean-up — 2026-12-26
+
+### Why
+
+Owner: *"Run an audit of the code and clean it up please."* Part 1 fixed the bugs; this removes what nothing uses and corrects what was untrue.
+
+### Changed
+
+- **Wish list text was wrong.** It said Style Me, the chat, Evaluate and trips read your wishes. They haven't since 2026-11-22: only shopping does, and it says so now.
+- **Home's "today" card** redraws when the closet finishes loading; a piece from the other closet could be missing until the next visit.
+- **Removed:** a second `describeLookLine` (Style Me now uses `learning.js`'s), recap's copy of `sigOf`, the sampler's unused `filterByWeather` option, `formatInventory`'s old per-tap "just shown" tag (it rides the request since 12-08), `sb.fetchStylistChats`, a try/catch that only rethrew, an `if` that was always true, an unused icon, unused imports and re-exports.
+- **Comments** that described the closed anon-key hole, stored wear counts and old wish behaviour.
+- **Dependencies:** `zod` 4.6.7, `@supabase/auth-js` 2.121, `npm audit fix`; `@babel/parser` and `@babel/traverse` declared (a test imports them). Known alerts went from 13 to 4. The four left are the local dev server (needs a new major of Vite) and the copy of zod inside the background remover, which only reads its own settings.
+
+### Readers checked
+
+- `describeLookLine`: Style Me's loved, disliked and recent lines, and `learning.js`. Same words as before.
+- `formatInventory`: Style Me and the live matrix script; neither passed the option.
+- `sampleClosetItems`: Style Me is the only app caller and never passed `filterByWeather`.
+- `sigOf`: recap's candidates.
+- No other readers for what was deleted (checked with knip and grep).
+
+### Nothing undone
+
+- 12-08 cached inventory: three whole Style Me requests, built before and after this change, are byte-identical. 11-22 wishes stay out of every look; only the text changed.
+- Live rows: none read or written by this change; the 608 pieces are untouched.
+
+### Downstream
+
+- **Efficiency:** slightly less code; no prompt or network change.
+- **Effectiveness:** the wish list says what it does.
+- **Speed:** unchanged.
+- **Education:** unchanged; every signal still flows through `learning.js`.
+
 ## [Unreleased] — Code audit, part 1: saves that lost data, and looks that broke — 2026-12-26
 
 ### Why

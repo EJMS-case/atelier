@@ -51,6 +51,13 @@ export function storageHeaders(extra) {
   };
 }
 
+// Every write to the wear record (planned_outfits, outfit_logs) bumps this,
+// so a reader holding the record can tell whether it is still current
+// without re-downloading it (App.refreshWearData's `ifFresh`).
+let wearWrites = 0;
+export const wearWriteCount = () => wearWrites;
+const bumpWear = (x) => { wearWrites++; return x; };
+
 // Public URL for an item's small grid thumbnail. Thumbs live under a `thumbs/`
 // prefix in the same bucket, keyed by item id, so the URL is derivable without
 // a DB column. Generated lazily client-side (see components/Thumb.jsx).
@@ -60,13 +67,6 @@ export function storageHeaders(extra) {
 // URL + storage's max-age kept serving hour-old thumb bytes from the browser
 // HTTP cache even after the server thumb was regenerated. Steady state is
 // unaffected: same image → same hash → cache still works.
-// Every write to the wear record (planned_outfits, outfit_logs) bumps this,
-// so a reader holding the record can tell whether it is still current
-// without re-downloading it (App.refreshWearData's `ifFresh`).
-let wearWrites = 0;
-export const wearWriteCount = () => wearWrites;
-const bumpWear = (x) => { wearWrites++; return x; };
-
 export function thumbUrl(itemId, cacheKey) {
   let v = "";
   if (cacheKey) {
@@ -480,9 +480,9 @@ export const sb = {
   },
 
   // ── User Settings ──
-  // API keys are deliberately NOT synced here. This table is reachable with the
-  // anon key, which ships in the client bundle, so anything stored in it is
-  // readable by anyone. Keys live in localStorage only, per device. Migration
+  // API keys are deliberately NOT synced here: a secret never goes in a table
+  // (they were world-readable here until migration 0026). Keys live in
+  // localStorage only, per device. Migration
   // 0026 enforces this server-side by hiding the `api_keys` row from the
   // `public` role.
   //
@@ -637,16 +637,6 @@ export const sb = {
         body: JSON.stringify(row),
       });
     } catch { /* best-effort */ }
-  },
-  async fetchStylistChats(limit = 20) {
-    try {
-      const res = await fetch(
-        `${SUPABASE_URL}/rest/v1/stylist_chats?select=*&order=updated_at.desc&limit=${limit}`,
-        { headers: sbHeaders() },
-      );
-      if (!res.ok) return [];
-      return (await res.json().catch(() => [])) || [];
-    } catch { return []; }
   },
 
   // ── Brand discovery (key='brand_discovery') ──

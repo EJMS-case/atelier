@@ -25,6 +25,7 @@
 // The pure composers are exported for scripts/recap-judge.test.mjs.
 
 import { invokeTool } from "../../lib/ai/toolUse.js";
+import { sigOf } from "../planner/outfits.js";
 import { formalityOf } from "../../utils/item-helpers.js";
 import { StylishPicksSchema, StylishPicksTool } from "../../lib/ai/schemas.js";
 import { MODEL_TOP, MODEL_STRONG } from "../../constants/models.js";
@@ -53,8 +54,6 @@ export function describeLookPiece(it) {
   return line || null;
 }
 
-const setKey = (ids) => [...new Set((ids || []).map(String))].sort().join("|");
-
 /**
  * The looks the judge sees: resolvable (≥2 pieces she still owns), one line
  * per distinct outfit with how often it was worn, hearted always kept, and
@@ -68,7 +67,7 @@ export function selectCandidates(looks = [], items = [], { cap = MAX_CANDIDATES 
   looks.forEach((look, i) => {
     const pieces = (look.itemIds || []).map(id => describeLookPiece(itemMap.get(String(id)))).filter(Boolean);
     if (pieces.length < 2) return;
-    const key = setKey(look.itemIds);
+    const key = sigOf(look.itemIds);
     const seen = bySet.get(key);
     if (seen) {
       seen.repeats += 1;

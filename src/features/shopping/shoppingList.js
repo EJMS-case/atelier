@@ -23,15 +23,14 @@ import { familyForColorString, effectiveColorFamily } from "../../constants/colo
 import { canonicalCategory, suggestionFamily, namedForms, norm } from "./verifyGaps.js";
 import { cleanList, loadShoppingList, saveShoppingList, newId } from "./shoppingListStore.js";
 
-export { SHOPPING_LIST_KEY, SOURCES, cleanList, loadShoppingList, saveShoppingList } from "./shoppingListStore.js";
+export { SHOPPING_LIST_KEY, cleanList, loadShoppingList, saveShoppingList } from "./shoppingListStore.js";
 export const RECENT_BUY_DAYS = 45;
 
-// The line of the shopping block that names pieces she does NOT own yet. The
-// surfaces that BUILD a look (Style Me, a trip's looks) are handed the block
-// without it (owner, 2026-11-22: "Make sure style me doesn't include wishlist
-// items that I don't own!"): a look is what she can put on today. The
-// advisory surfaces (chat, Evaluate, the wish read) keep it, labelled as
-// pieces on her horizon. One prefix, so the cut can never miss the line.
+// The line of the shopping block that names pieces she does NOT own yet. Only
+// the shopping surfaces read it (personalGrounding({ wishes: true })); every
+// surface that dresses her is handed the block without it (owner, 2026-11-22:
+// "Make sure style me doesn't include wishlist items that I don't own!"). One
+// prefix, so the cut can never miss the line.
 export const WISHES_LINE = "Pieces she is looking for (her own wish list, NOT owned yet):";
 /** A shopping block with the not-yet-owned wishes taken out; "" when nothing else is left. */
 export function withoutWishes(block) {

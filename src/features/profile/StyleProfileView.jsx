@@ -22,10 +22,9 @@ import {
   loadStandingPreferences, saveStandingPreferences, loadChatLessons, saveChatLessons, STYLE_NOTES_KEY, CHAT_LESSONS_KEY,
 } from "../stylist/learning.js";
 import { loadTrendBrief, generateTrendBrief, trendBriefIsStale, briefIsVerified } from "../stylist/trendBrief.js";
-import { getSleeveType, pieceKindLine } from "../../utils/item-helpers.js";
+import { getSleeveType, pieceKindLine, resolveItemIds } from "../../utils/item-helpers.js";
 import { fetchAllPlans } from "../planner/plannerApi.js";
 import { familyForColorString } from "../../constants/color.js";
-import { resolveItemIds } from "../../utils/item-helpers.js";
 import { autoColorPairs, hexForColorLabel } from "../../utils/wardrobe-coverage.js";
 import { auditCloset, ISSUE_LABELS, CRITICAL_ISSUES } from "./dataAudit.js";
 import { isGarment } from "../../constants/taxonomy.js";

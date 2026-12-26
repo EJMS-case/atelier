@@ -4,7 +4,7 @@ import { restoreScroll } from "./utils/restoreScroll.js";
 // generateAndAppendLooks) so the AI chunk stays off the cold-start path —
 // only the small feedback helpers are imported statically here.
 import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/stylist/feedback.js";
-import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
+import { savePlan, deletePlan, fetchPlansBetween } from "./features/planner/plannerApi.js";
 import { deriveWearStats, applyWearStats, lookHistory, wornLooks, recentlyWornIds } from "./features/wear/wearApi.js";
 import { FINGERPRINT_REFRESH_EVERY } from "./features/profile/learningHealth.js";
 import { useSettingCopy } from "./lib/settingCopy.js";
@@ -14,7 +14,7 @@ import ErrorBoundary from "./components/ErrorBoundary.jsx";
 import { s, ss } from "./ui/styles.js";
 import { icons, Icon } from "./ui/icons.jsx";
 import { SET_TAGS, STYLE_ME_OCCASIONS, subcatMatches, MISC_CATEGORY, countCloset } from "./constants/taxonomy.js";
-import { defaultSortComparator, matchesColorFilter, mergeItems, slotForItem, formalityFiled, formalityFromLine, onFormalityScale, FORMALITY_SCALE, pieceKindLine } from "./utils/item-helpers.js";
+import { defaultSortComparator, matchesColorFilter, mergeItems, formalityFiled, formalityFromLine, onFormalityScale, FORMALITY_SCALE, pieceKindLine } from "./utils/item-helpers.js";
 import { computeFilterChips } from "./utils/style-filters.js";
 import { resolveRequestedPieces, requestForPiece } from "./utils/free-text-match.js";
 import RequestReadBack from "./features/stylist/RequestReadBack.jsx";
@@ -75,7 +75,6 @@ const BringNextView     = lazy(() => import("./features/planner/BringNextView.js
 import { listInspirations, vibesFor } from "./features/inspiration/inspirationApi.js";
 import { unionTags, outfitsOf, planRowOver, newOutfitId, appendOutfit, sigOf, scheduleSlot, editedLookTags } from "./features/planner/outfits.js";
 import { tagsFor } from "./lib/multitag.js";
-import { fetchPlansBetween } from "./features/planner/plannerApi.js";
 import { dueToStart } from "./features/planner/tripStatus.js";
 import { browsedClosetId, closetGridPool, moveTargets } from "./features/closet/browseCloset.js";
 import { starredFor, setStars, loadBringNext, saveBringNext, starTargets, bringLists, BRING_NEXT_KEY } from "./features/planner/bringNext.js";
@@ -773,7 +772,7 @@ export default function App() {
       const filled = autoWeatherRef.current;
       autoWeatherRef.current = chip;
       setWeather(prev => prev.size === 0 || (prev.size === 1 && prev.has(filled)) ? new Set([chip]) : prev);
-    }).catch(() => { /* best-effort; weather stays "Any" on failure */ });
+    }).catch(() => { /* best-effort; on failure the chip is hers to pick */ });
     return () => { live = false; };
   }, [herePlace]);
 
@@ -939,9 +938,8 @@ export default function App() {
       saveSetsMeta(merged);
     }).catch(() => {});
 
-    // API keys are per-device (localStorage) and deliberately never fetched
-    // from Supabase — that table is readable with the anon key, which ships in
-    // the client bundle. See lib/supabase.js and migration 0026.
+    // API keys are per-device (localStorage) and never fetched from Supabase:
+    // a secret never goes in a table. See lib/supabase.js and migration 0026.
 
     reloadFromSupabase();
   }, [reloadFromSupabase, refreshWearData]);
@@ -2834,9 +2832,7 @@ export default function App() {
           onEditItem={(item) => { setEditItem(item); setEditReturnView(viewRef.current); setView("edit"); }}
           onDeleteLog={async (id) => { await sb.deleteOutfitLog(id); styledLogsRef.current.clear(); }}
           onUnlog={async (log) => {
-            // F6 — decrement wear counts when unlogging. Callers pass the
-            // full log object so we don't have to refetch the entire table
-            // to find garment_ids / date_worn for a single row.
+            // Callers pass the full log, so its pieces and date need no refetch.
             const ids = log?.garment_ids || [];
             const dateWorn = log?.date_worn;
             await sb.updateOutfitLog(log.id, { date_worn: null });
