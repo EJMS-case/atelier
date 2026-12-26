@@ -13,7 +13,6 @@ import { DEFAULT_CLOSET_ID, SEED_CLOSETS } from "../features/closet/closets.js";
 
 const STORAGE_KEY           = "atelier:wardrobe:v1";
 const API_KEY_STORE         = "atelier:api-key";
-const RMBG_KEY_STORE        = "atelier:rmbg-key";
 const SETS_META_KEY         = "atelier:sets-meta:v1";
 const STYLE_PREFS_KEY       = "atelier:style-prefs:v1";
 const ABOUT_ME_KEY          = "atelier:about-me:v1";
@@ -29,7 +28,6 @@ export const SUGGESTION_COUNTS_KEY = "atelier:item-suggestion-counts";
 const STORAGE_KEY_MIGRATIONS = {
   "atelier-wardrobe-v1":             STORAGE_KEY,
   "atelier-api-key":                 API_KEY_STORE,
-  "atelier-rmbg-key":                RMBG_KEY_STORE,
   "atelier-sets-meta-v1":            SETS_META_KEY,
   "atelier-style-prefs-v1":          STYLE_PREFS_KEY,
   "atelier-about-me-v1":             ABOUT_ME_KEY,
@@ -42,11 +40,14 @@ const STORAGE_KEY_MIGRATIONS = {
 const MIGRATION_FLAG = "atelier:migrated:namespace-v1";
 
 export function migrateLocalStorage() {
-  // One-time cleanup of the orphaned theme key (dark mode was removed).
+  // One-time cleanup of the orphaned keys (dark mode was removed).
   // Deliberately OUTSIDE the MIGRATION_FLAG guard — the flag already ran on
   // her devices before the key was orphaned, so a guarded removal would
   // never execute. Removing an absent key is a harmless no-op.
-  try { localStorage.removeItem("atelier:theme"); } catch { /* storage unavailable */ }
+  // The Remove.bg key goes the same way: that API closed on 2026-12-01.
+  try {
+    for (const k of ["atelier:theme", "atelier:rmbg-key", "atelier-rmbg-key"]) localStorage.removeItem(k);
+  } catch { /* storage unavailable */ }
   try {
     if (localStorage.getItem(MIGRATION_FLAG) === "1") return;
     for (const [oldKey, newKey] of Object.entries(STORAGE_KEY_MIGRATIONS)) {
@@ -83,8 +84,6 @@ export function saveLocalItems(items) {
 
 export function loadApiKey()   { return localStorage.getItem(API_KEY_STORE)  || ""; }
 export function saveApiKey(k)  { localStorage.setItem(API_KEY_STORE, k); }
-export function loadRmbgKey()  { return localStorage.getItem(RMBG_KEY_STORE) || ""; }
-export function saveRmbgKey(k) { localStorage.setItem(RMBG_KEY_STORE, k); }
 
 export function loadSetsMeta() {
   try { return JSON.parse(localStorage.getItem(SETS_META_KEY)) || {}; }

@@ -507,6 +507,32 @@ await check("Closet → a garment's Edit screen: one stylist-line field, no Note
   if (/I have this in both closets|Duplicate into/.test(text)) throw new Error("the Edit screen still offers a duplicate");
   if (await page.evaluate(() => !!document.querySelector('[aria-label^="Duplicate into"]'))) throw new Error("a duplicate button is still on screen");
 });
+// Remove.bg closed (owner screenshot, 2026-12-26: "API Sunset"). The cut runs
+// in the page now: a store-style photo in, the button, a clear corner out.
+await check("Edit → Remove Background cuts a store photo out, with no service behind it", async () => {
+  const photo = await page.evaluate(() => {
+    const c = document.createElement("canvas"); c.width = 300; c.height = 400;
+    const g = c.getContext("2d");
+    g.fillStyle = "#ececee"; g.fillRect(0, 0, 300, 400);
+    g.fillStyle = "#b81f33"; g.fillRect(70, 60, 160, 280);
+    return c.toDataURL("image/jpeg", 0.9).split(",")[1];
+  });
+  await page.setInputFiles('input[type="file"]', { name: "store.jpg", mimeType: "image/jpeg", buffer: Buffer.from(photo, "base64") });
+  await page.waitForTimeout(300);
+  await clickText("button", "Remove Background");
+  await page.waitForFunction(() => /Background removed|original photo was kept/.test(document.body.innerText), null, { timeout: 8000 });
+  const text = await page.evaluate(() => document.body.innerText);
+  if (!/Background removed\. Tap Save Changes/.test(text)) throw new Error("the plain backdrop was not cut");
+  const corner = await page.evaluate(async () => {
+    const src = [...document.querySelectorAll("img")].map(i => i.src).find(s => s.startsWith("data:image/png"));
+    if (!src) return null;
+    const i = new Image(); i.src = src; await i.decode();
+    const c = document.createElement("canvas"); c.width = i.width; c.height = i.height;
+    const g = c.getContext("2d"); g.drawImage(i, 0, 0);
+    return [g.getImageData(0, 0, 1, 1).data[3], g.getImageData(i.width >> 1, i.height >> 1, 1, 1).data[3]];
+  });
+  if (!corner || corner[0] !== 0 || corner[1] !== 255) throw new Error(`the preview is not a cutout (corner, middle alpha: ${corner})`);
+});
 await check("Edit → a worn date opens that day in the Planner", async () => {
   const clicked = await page.evaluate(() => {
     const b = [...document.querySelectorAll("button[aria-label]")]
@@ -613,6 +639,7 @@ await check("Settings (plumbing only)", async () => {
   await page.waitForTimeout(500);
   const text = await page.evaluate(() => document.body.innerText);
   if (!/Anthropic API Key/.test(text)) throw new Error("Settings did not render its key card");
+  if (/Remove\.bg/i.test(text)) throw new Error("Settings still asks for a Remove.bg key");
   if (/More Tools|Open Style Profile/.test(text)) throw new Error("Settings still carries the tools that moved to Home");
 });
 await check("Planner (calendar month grid)", tab("Planner"));

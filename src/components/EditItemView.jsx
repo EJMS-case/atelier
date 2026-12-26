@@ -9,7 +9,7 @@ import { stripBackground } from "../lib/bgRemoval.js";
 import { imageToBase64, trimTransparentBorders, compressImage, PHOTO_MAX_DIM } from "../utils/images.js";
 import ItemWearHistory from "./ItemWearHistory.jsx";
 
-export default function EditItemView({ item, wardrobe, closets, onSave, onDelete, onBack, setsMeta: setsMetaProp, rmbgKey, onStyleAround, onSaveSetMeta, logs, plans, wearStats = null, onOpenDay, onOpenLook }) {
+export default function EditItemView({ item, wardrobe, closets, onSave, onDelete, onBack, setsMeta: setsMetaProp, onStyleAround, onSaveSetMeta, logs, plans, wearStats = null, onOpenDay, onOpenLook }) {
   const [form, setForm] = useState({
     name: item.name, category: item.category, subcategory: item.subcategory || "",
     brand: item.brand || "", color: capitalizeWords(item.color || ""), notes: item.notes || "",
@@ -101,23 +101,15 @@ export default function EditItemView({ item, wardrobe, closets, onSave, onDelete
     setBgState("running"); setBgError("");
     try {
       const base64 = await imageToBase64(preview);
-      const result = await stripBackground(base64, { rmbgKey });
+      const result = await stripBackground(base64);
       if (result.has_bg) {
         // Removal didn't produce a keepable cutout — the original photo is
-        // untouched. Say WHY: a rejected ghost matte (the washed-out-tote
-        // failure) reads very differently from a missing key, and if
-        // Remove.bg itself errored (credits, key) that's the actionable part.
+        // untouched. Say what she can do about it, not which engine failed.
         setBgState("error");
-        const rmbgNote = result.rmbg_error
-          ? ` Remove.bg error: ${result.rmbg_error}.`
-          : "";
-        if (result.reason === "bad_matte") {
-          setBgError(`The cutout came back washed out (semi-transparent), so your original photo was kept. Try again${rmbgKey ? "" : ", or add a Remove.bg API key in Settings for a cleaner cut"}.${rmbgNote}`);
-        } else {
-          setBgError(rmbgKey
-            ? `Background removal failed and the local fallback couldn't finish. Try a clearer photo or check your Remove.bg credit balance.${rmbgNote}`
-            : "Add a Remove.bg API key in Settings to strip backgrounds (or upload a photo that's already transparent).");
-        }
+        setBgError(`${result.reason === "bad_matte"
+          ? "The cutout came back washed out, so your original photo was kept."
+          : "Atelier couldn't separate this piece from its background, so your original photo was kept."
+        } A photo on a plain backdrop that contrasts with the piece works best. Or cut it out on your iPhone: in Photos, press and hold the piece, tap Share, then Save Image, and upload that one here.`);
         return;
       }
       // Trim transparent border so the saved photo is tight to the visible

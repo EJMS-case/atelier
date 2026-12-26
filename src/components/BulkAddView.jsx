@@ -4,12 +4,12 @@ import { CURATED_NOTES_MAX, FORMALITY_SCALE, formalityFiled, KNIT_WEIGHTS } from
 import { stripBackground } from "../lib/bgRemoval.js";
 import { autoDetectItem } from "../lib/anthropic.js";
 import { applyDetection } from "../features/closet/applyDetection.js";
-import { blobToDataUrl, compressImage, trimTransparentBorders, PHOTO_MAX_DIM } from "../utils/images.js";
+import { blobToDataUrl, compressImage, detectTransparency, trimTransparentBorders, PHOTO_MAX_DIM } from "../utils/images.js";
 import { CATEGORY_ORDER, MISC_CATEGORY, TAXONOMY, getL3Options, getSubcatL2, PATTERNS, patternLabel, capitalizeWords } from "../constants/taxonomy.js";
 import ClearableInput from "./ClearableInput.jsx";
 
 // Per-file pipeline gate. The heavy steps — decoding a 12MP photo, the
-// matte assessment after remove.bg, the transparent-border trim — all run
+// backdrop cutter and its matte check, the transparent-border trim — all run
 // pixel scans on the main thread, and seven photos processing at once froze
 // the page ("you can edit any field while waiting" was a lie on iPhone).
 // Two in flight keeps typing responsive while still overlapping network
@@ -31,7 +31,7 @@ async function withPipelineSlot(fn) {
   }
 }
 
-export default function BulkAddView({ onAdd, onBack, rmbgKey, apiKey, seed = null }) {
+export default function BulkAddView({ onAdd, onBack, apiKey, seed = null }) {
   const [queue,      setQueue]      = useState([]);
   const [saving,     setSaving]     = useState(false);
   const [processing, setProcessing] = useState({}); // id -> "bg"|"detect"|"done"|"error"
@@ -103,10 +103,13 @@ export default function BulkAddView({ onAdd, onBack, rmbgKey, apiKey, seed = nul
         try {
           const raw = await blobToDataUrl(file);
           // Work at the stored cap from the start: every downstream pixel
-          // pass (matte assessment, border trim) and both uploads (remove.bg,
-          // the detect call) shrink ~10-50x. Saved cutouts are capped at
+          // pass (matte assessment, border trim) and the detect
+          // call's upload shrink ~10-50x. Saved cutouts are capped at
           // PHOTO_MAX_DIM anyway, so no stored detail is lost.
-          const working = await compressImage(raw, PHOTO_MAX_DIM, 0.9);
+          // A photo she already cut out (iPhone's press-and-hold saves a PNG)
+          // stays a PNG: a JPEG would paint its clear background black.
+          const cutAlready = raw.startsWith("data:image/png") && await detectTransparency(raw) === true;
+          const working = await compressImage(raw, PHOTO_MAX_DIM, 0.9, cutAlready);
           setQueue(q => q.map(i => i.id === id ? { ...i, image: working } : i));
 
           // F1 — run BG removal and AI detect in parallel. Both are
@@ -114,7 +117,7 @@ export default function BulkAddView({ onAdd, onBack, rmbgKey, apiKey, seed = nul
           // successful strip we trim the transparent border so saved photos
           // don't carry empty padding into the closet grid or builder
           // collages.
-          const bgP = stripBackground(working, { rmbgKey })
+          const bgP = stripBackground(working)
             .then(async r => {
               const trimmed = r.has_bg ? r.image : await trimTransparentBorders(r.image);
               const compressed = await compressImage(trimmed, PHOTO_MAX_DIM, 0.9, true);
@@ -221,25 +224,20 @@ export default function BulkAddView({ onAdd, onBack, rmbgKey, apiKey, seed = nul
       </div>
 
       {seed && (
-        <div style={{...s.rmbgNotice, background:"#FFF8EC", borderColor:"#E8D5A0", color:"#5C4A1F"}}>
+        <div style={{...s.notice, background:"#FFF8EC", borderColor:"#E8D5A0", color:"#5C4A1F"}}>
           ✓ Bought: <b>{seed.name}</b>{seed.brand ? ` by ${seed.brand}` : ""}. Saving it here adds it to your closet and checks it off your wish list.
           {seedNote && <div style={{ marginTop: 4 }}>{seedNote}</div>}
         </div>
       )}
 
       {/* Upload pipeline notice */}
-      {apiKey && rmbgKey && (
-        <div style={s.rmbgNotice}>
+      {apiKey && (
+        <div style={s.notice}>
           ✦ AI auto-detect + background removal active — category, color, brand, and material fill in automatically
         </div>
       )}
-      {apiKey && !rmbgKey && (
-        <div style={{...s.rmbgNotice, background:"#FFF8EC", borderColor:"#E8D5A0", color:"#8B6914"}}>
-          ✦ AI auto-detect active. Add a Remove.bg key in Settings for best backgrounds — otherwise photos keep their original background.
-        </div>
-      )}
       {!apiKey && (
-        <div style={{...s.rmbgNotice, background:"#FFF8EC", borderColor:"#E8D5A0", color:"#8B6914"}}>
+        <div style={{...s.notice, background:"#FFF8EC", borderColor:"#E8D5A0", color:"#8B6914"}}>
           Add an Anthropic API key in Settings to auto-fill category, colors, and brand from the photo.
         </div>
       )}

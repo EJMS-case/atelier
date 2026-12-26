@@ -25,10 +25,10 @@ them whole.
 npm install        # dependencies (the session-start hook does this for you on the web)
 npm run dev        # local dev server
 npm run build      # production build + service-worker cache stamp
-npm test           # full suite (57 suites, no network)
+npm test           # full suite (58 suites, no network)
 npm run test:taxonomy   # any single suite; see package.json for the list
 npm run smoke      # build, then a blank-screen check AND the signed-in render walk
-npm run test:render     # just the render walk (62 steps, headless, mocked REST)
+npm run test:render     # just the render walk (63 steps, headless, mocked REST)
 npm run doctor     # check the LIVE data against the app's own invariants
 ```
 
@@ -146,6 +146,12 @@ Conventions worth knowing:
   `STANDARD_LINES` (`standardLines.js`), a number on a look means
   `SCORE_SCALE`, and Evaluate and the chat read the look's own history
   through `originBlock()`. Never give the generator a method of its own.
+- **Background removal is `stripBackground()` and runs on her device**
+  (2026-12-26, after Remove.bg closed). A photo already cut out is kept, then
+  `utils/flat-backdrop.js` cuts a plain store backdrop, then the @imgly model.
+  The cutter must decline when unsure: a wrong cut replaces the only copy of
+  her photo. Loosen a threshold there only after measuring it on her cutouts
+  placed on plain backdrops. A failure logs to `ai_errors` as `bg_removal`.
 - **Navigation is fixed (owner, 2026-09-17): ATELIER = Home; the closet
   chip's NAME opens the closet grid and the ▼ beside it opens the switcher;
   every top-level Back lands on Home.** The nav is Style Me · Planner ·
