@@ -152,7 +152,6 @@ test("another brand's trousers do not ride along on the garment token", () => {
 // request styled without its subject. A literal name is an unambiguous
 // instruction — it now clears the weather gates. Generous matches still
 // weather-filter.
-import { filterByWeather } from "../src/utils/item-helpers.js";
 
 const WOOL_ITEMS = [
   { id: "w1", name: "Terena Stretch Virgin Wool Pants", brand: "Theory", category: "Bottoms", subcategory: "Trousers", color: "Dark Lotus", material: "Virgin Wool" },
@@ -162,7 +161,7 @@ const WOOL_ITEMS = [
 ];
 const woolSample = (freeTextRequest) => sampleClosetItems({
   items: WOOL_ITEMS, occasion: "NoPrefilterProbe", occasionSlots: {},
-  weather: "Hot (85°F+)", freeTextRequest, filterByWeather,
+  weather: "Hot (85°F+)", freeTextRequest,
 });
 
 test("a literally-named wool piece survives Hot and is force-included", () => {

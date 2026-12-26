@@ -18,11 +18,10 @@ import { NO_FILTERS, hasActiveFilters, planMatchesFilters, matchingDays, matchin
 import EditorialCollage from "../../components/EditorialCollage.jsx";
 import TrimmedImage from "../../components/TrimmedImage.jsx";
 import RouteFallback from "../../components/RouteFallback.jsx";
-import { sb } from "../../lib/supabase.js";
+import { sb, wearWriteCount } from "../../lib/supabase.js";
 import MustIncludePicker from "./MustIncludePicker.jsx";
 import { earlierThisWeekIds, withoutWeekRepeats } from "./weekRepeats.js";
 import { bringNextKey, starredFor, loadBringNext } from "./bringNext.js";
-import { wearWriteCount } from "../../lib/supabase.js";
 import { displacedLogRows } from "./displaced.js";
 import { RUN_KEYS, startRun, useRun } from "../../lib/backgroundRun.js";
 import { PALETTE_STRONG } from "../../constants/palette.js";
@@ -1980,34 +1979,32 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
       // outfit ids are the same ones buildPlanPayload persists below, so the
       // links survive the round-trip. Best-effort — the trip and the pinned
       // days matter more than the checklist rows (wave 2 rebuilds them).
-      if (savedTrip?.id) {
-        try {
-          const outfitIdsByItem = new Map();
-          for (const day of dayLooks) {
-            for (const o of day) {
-              for (const it of (o.items || [])) {
-                if (destClosetId && closetOf(it) === destClosetId) continue; // lives there already
-                if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
-                outfitIdsByItem.get(it.id).add(o.id);
-              }
+      try {
+        const outfitIdsByItem = new Map();
+        for (const day of dayLooks) {
+          for (const o of day) {
+            for (const it of (o.items || [])) {
+              if (destClosetId && closetOf(it) === destClosetId) continue; // lives there already
+              if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
+              outfitIdsByItem.get(it.id).add(o.id);
             }
           }
-          // A pin the packer couldn't seat anywhere still belongs in the
-          // suitcase — row it with no outfit_ids rather than dropping it.
-          // Mirrors the same carve-out in packingSync's reconcile.
-          for (const it of pinnedItems) {
-            if (destClosetId && closetOf(it) === destClosetId) continue;
-            if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
-          }
-          const tripItemRows = [...outfitIdsByItem].map(([itemId, outfitIds]) => ({
-            trip_id: savedTrip.id,
-            item_id: itemId,
-            status: "suggested",
-            outfit_ids: [...outfitIds],
-          }));
-          await replaceTripItems(savedTrip.id, tripItemRows);
-        } catch { /* non-fatal — see note above */ }
-      }
+        }
+        // A pin the packer couldn't seat anywhere still belongs in the
+        // suitcase — row it with no outfit_ids rather than dropping it.
+        // Mirrors the same carve-out in packingSync's reconcile.
+        for (const it of pinnedItems) {
+          if (destClosetId && closetOf(it) === destClosetId) continue;
+          if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
+        }
+        const tripItemRows = [...outfitIdsByItem].map(([itemId, outfitIds]) => ({
+          trip_id: savedTrip.id,
+          item_id: itemId,
+          status: "suggested",
+          outfit_ids: [...outfitIds],
+        }));
+        await replaceTripItems(savedTrip.id, tripItemRows);
+      } catch { /* non-fatal — see note above */ }
 
       const plans = dayLooks.map((looks, i) => {
         const dayIso = addDaysIso(start, i);

@@ -18,7 +18,6 @@ import {
 import Thumb from "./Thumb.jsx";
 
 const label = { fontSize: 10, letterSpacing: "0.16em", color: "var(--color-text-muted)" };
-const chip = (on) => ({ ...s.btnSecondary, fontSize: 10, padding: "4px 8px", ...(on ? { background: "var(--color-ink)", color: "var(--color-surface)", borderColor: "var(--color-ink)" } : {}) });
 const addBtn = { ...s.btnSecondary, fontSize: 10, padding: "3px 8px", whiteSpace: "nowrap", flexShrink: 0 };
 
 // ── The numbers, as things she can add ──────────────────────────────────────
@@ -272,7 +271,7 @@ export default function ShoppingView({ items, wardrobe = [], logs = [], apiKey, 
 
       {mode === "gap" && (
         <>
-          <div style={s.advisorNote}>Your wish list, in your words. Style Me, the stylist chat, Evaluate and trips all read it, ✦ asks Atelier what it thinks of a piece, and a piece you add to the closet that answers a wish checks it off. Below it, two sources of ideas you can add or ignore: what the numbers say about the pieces you style, and what Atelier would look for.</div>
+          <div style={s.advisorNote}>Your wish list, in your words. Atelier reads it when it shops with you, never when it dresses you: Style Me, Evaluate and trips use only what you own. ✦ asks Atelier what it thinks of a piece. A piece you add to the closet that answers a wish checks it off. Below it, two sources of ideas you can add or ignore: what the numbers say about the pieces you style, and what Atelier would look for.</div>
           <WishList list={list} onChange={updateList} wardrobe={owned} apiKey={apiKey}
             pendingWish={listLoaded ? pendingWish : null} onPendingConsumed={onPendingWishConsumed}
             onAddToCloset={onAddWishToCloset}/>

@@ -1,13 +1,10 @@
 // ── HER WISH LIST ───────────────────────────────────────────────────────────
 // Owner, 2026-11-22: her Wishlists app, moved in. The list she has always
-// written here (shoppingList.js — every AI surface reads it, a closet add that
-// answers an entry checks it off) now carries what a wish app carries: the
-// photo, brand, price and link, a ★ for a must-have, the total. Three things
+// written here (shoppingList.js; a closet add that answers an entry checks it off) now carries what a wish app carries: the
+// photo, brand, price and link, a ★ for a must-have, the total. Two things
 // the other app could not do:
 //   · Atelier reads it (wishRead.js): what she owns like it and whether she
 //     wears those, what it pairs with in HER closet, and an honest take.
-//   · Its words reach Style Me, the chat, Evaluate and trips (they already
-//     read the list), so a look can say "your wish-list clutch finishes this".
 //   · Buying it closes the loop: add the piece to the closet and it checks off.
 // Safari sends a wish in through the "＋ Atelier" bookmarklet (wishCapture.js).
 
@@ -28,7 +25,7 @@ const when = (iso) => iso ? new Date(iso).toLocaleDateString([], { month: "short
 export const wishRunKey = (id) => `wish:read:${id}`;
 
 // ── One wish ─────────────────────────────────────────────────────────────────
-function WishCard({ e, list, onChange, wardrobe, apiKey, onAddToCloset }) {
+function WishCard({ e, onChange, wardrobe, apiKey, onAddToCloset }) {
   const run = useRun(wishRunKey(e.id));
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [bought, setBought] = useState(false);
@@ -310,11 +307,11 @@ export default function WishList({ list, onChange, wardrobe, apiKey, pendingWish
       )}
       {open.length === 0 ? (
         <p style={{ fontSize: 12, color: "var(--color-text-2)", margin: "0 0 8px", lineHeight: 1.5 }}>
-          Nothing on it yet. Add what you're eyeing — a link, a photo, or just the words. Atelier reads the list everywhere it styles you, will tell you what it thinks of each piece, and checks a wish off when you add the piece to your closet.
+          Nothing on it yet. Add what you're eyeing — a link, a photo, or just the words. Atelier will tell you what it thinks of each piece, reads the list when it shops with you, and checks a wish off when you add the piece to your closet.
         </p>
       ) : (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
-          {shown.map(e => <WishCard key={e.id} e={e} list={list} onChange={onChange} wardrobe={wardrobe} apiKey={apiKey} onAddToCloset={onAddToCloset}/>)}
+          {shown.map(e => <WishCard key={e.id} e={e} onChange={onChange} wardrobe={wardrobe} apiKey={apiKey} onAddToCloset={onAddToCloset}/>)}
         </div>
       )}
       <SafariSetup/>

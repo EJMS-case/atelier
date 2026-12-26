@@ -301,7 +301,7 @@ Weather still governs fabric weight and coverage.\n`
   // Strategy strings start with ALL-CAPS labels ("TONAL:", "VOLUME BELOW:",
   // "TEXTURE HERO:") that the model used to parrot verbatim into the rationale.
   // Strip the label prefix so only the descriptive prose reaches the AI.
-  const stripStrategyLabel = (s) => (s || "").replace(/^[A-Z][A-Z0-9\s+/\-]{2,}:\s*/, "").trim();
+  const stripStrategyLabel = (s) => (s || "").replace(/^[A-Z][A-Z0-9\s+/-]{2,}:\s*/, "").trim();
   const ORDINALS = ["first", "second", "third"];
   // Comfort occasions (Lounge / Active / Travel Day) skip the editorial creative
   // briefs entirely — a "DEEP JEWEL / OUTERWEAR HERO" brief on loungewear is

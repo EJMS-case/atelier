@@ -186,7 +186,7 @@ export default function HomeView({ items, wardrobe, herePlace, favorites, apiKey
     // other room, so it resolves against the wardrobe. `items` stays scoped
     // below, where the question really is "what's resting in THIS closet".
     () => resolveItemIds(wardrobe || items, flattenPlanItemIds(todayPlan)),
-    [items, todayPlan],
+    [wardrobe, items, todayPlan],
   );
 
   return (
