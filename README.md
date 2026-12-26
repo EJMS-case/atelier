@@ -24,8 +24,7 @@ to `main` ship; branches get preview deploys.
 2. Paste your Anthropic API key (get one at [console.anthropic.com](https://console.anthropic.com)).
 3. The key is stored on your device only — it is never committed or sent anywhere but Anthropic.
 
-A [Remove.bg](https://remove.bg) key is optional; without one, background
-removal falls back to an in-browser model.
+Background removal needs no key: it runs in the browser.
 
 ## Working on this with Claude
 
@@ -53,7 +52,7 @@ request; nothing reaches `main` without your review.
 - Wardrobe data and photos live in Supabase (project `ljcwsrfmojbjdveefoqa`) and sync across devices.
 - Photos upload to Supabase Storage bucket `wardrobe-images`; base64 is only used briefly on-device during upload.
 - Item names and details are sent to Claude for styling and (on new uploads) for auto-detection.
-- Your Anthropic and Remove.bg keys are stored locally, never shared.
+- Your Anthropic key is stored locally, never shared.
 
 ## Notes
 

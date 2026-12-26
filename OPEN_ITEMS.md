@@ -36,6 +36,7 @@ When an item closes, delete it here and record it in CHANGELOG. When something n
 
 ## 3. Watch on your phone (confirms recent fixes, nothing to build)
 
+- **12-26 (background removal):** Edit › Remove Background on the Hailee cardigan and the Hailee joggers should cut each in a second or two; then Save Changes. Or do both at once: Settings › Photo Backgrounds › Remove Backgrounds. White on white, pale pieces and silver go to the slower backup model, which can still fail on the phone. If one does, tell a session: the reason is now logged (`ai_errors`, kind `bg_removal`).
 - **12-24 (sets in the builder):** SET › Popflex Go with the Flow should put the top and the pant on the canvas, top above pant, and the card should turn solid black.
 - **12-08 (review fixes):** Style Me shouldn't hand back anything you wore in the last 3 days unless you name it. The learning card's last line should rarely show "pieces it was asked to rest". If it shows 2 or more, tell a session. A request like "my navy blazer + white jeans" should show both pieces as chips, not a colour pairing. Your stylist's read, the next time it rewrites, should reflect looks you built in the builder.
 - **12-08 (learning card):** Style Profile › **What Atelier is learning from** lists each signal with its numbers. A ◦ line has gone quiet; tell a session which one. After a second Style Me tap in the same room, the last line should show most of the closet read from memory.

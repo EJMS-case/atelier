@@ -134,8 +134,8 @@ export const s = {
   settingsSub: { fontSize:12, color:"var(--color-text-muted)", lineHeight:1.6 },
   showHideBtn: { position:"absolute", right:8, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", cursor:"pointer", color:"var(--color-text-muted)", fontSize:11 },
 
-  // Remove.bg
-  rmbgNotice: { background:"#EFF7F1", border:"1px solid #B8D9C0", borderRadius:6, padding:"10px 14px", fontSize:12, color:"var(--color-success)", marginBottom:16, letterSpacing:"0.03em" },
+  // Notices (Add Items)
+  notice: { background:"#EFF7F1", border:"1px solid #B8D9C0", borderRadius:6, padding:"10px 14px", fontSize:12, color:"var(--color-success)", marginBottom:16, letterSpacing:"0.03em" },
   thumbOverlay: { position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", background:"rgba(28,24,20,0.45)" },
 
   // ── Look card

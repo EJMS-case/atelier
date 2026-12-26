@@ -2,6 +2,45 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Background removal without Remove.bg — 2026-12-26
+
+### Why
+
+Owner's screenshot: *"Remove.bg error: API Sunset."* Remove.bg shut its API on 2026-12-01. The backup (an in-browser model) also stopped on her phone, and the app told her to check her credits. She asked for a built-in cutter, tested first.
+
+### Changed
+
+- **A built-in cutter for store photos** (`utils/flat-backdrop.js`): reads the backdrop's colour off the border and removes it inward, with its soft shadow and the gaps inside handles, and un-blends the edge so no halo stays. It declines when unsure (busy, faint edge, folds in what it removed, ragged) and the model tries instead.
+- **Remove.bg is gone**: the call, the Settings key card, the App/Edit/Add Items props, the stored key on each device, and the advice about credits.
+- **A photo already cut out is kept as it is.** Add Items flattened a transparent PNG to JPEG, which paints a clear background black; it stays a PNG now.
+- **A failure records why** (`ai_errors`, kind `bg_removal`: which step declined, and the model's error).
+- Settings' batch counts a skipped photo as it goes; a skip on the last photo was missing from the total.
+
+### Tested
+
+- Real photos: the Contour bodysuit (from her screenshot), the Hailee cardigan and the Hailee joggers all cut cleanly in about 0.6 s in desktop Chromium.
+- 169 of her own cutouts, each placed on white, grey and a shaded backdrop with a shadow (507 photos). It cut 355 and declined 152. No clothing lost more than 2% of itself; two belts lost 2.5–4%. A shadowed gap inside a handle or belt loop can stay behind. Limits were set on half the pieces and checked on the other half; the last one (`RAGGED_MAX`) was tightened after seeing silver hoops fail in that second half.
+- Not tested: Safari on an iPhone. The model's failure there is not reproduced or fixed, only logged.
+
+### Readers checked
+
+- `stripBackground` → `EditItemView`, `BulkAddView`, `SettingsView`'s batch. All three read `has_bg` and `image`; only Edit reads `reason`. The `rmbgKey` option and `rmbg_error` are gone from all of them.
+- `loadRmbgKey` / `saveRmbgKey` → `App.jsx` only; removed. `SettingsView.onSave` is now `(key, opts)`, with `App.jsx` its one caller.
+- `styles.rmbgNotice` → Add Items only; renamed `notice`.
+- `compressImage`, `detectTransparency`, `assessCutout`: unchanged.
+
+### Nothing undone
+
+- 2026-08-19 (the ghost-matte gate, the button that never locks): both hold, for the cutter's result too.
+- Live rows: 2 pieces have `has_bg = true` (the Hailee pair). Nothing was written to her data.
+
+### Downstream
+
+- **Efficiency:** no network call for a plain backdrop; the cutter adds a few kB, no dependency.
+- **Effectiveness:** store photos cut again; unsure ones keep the original.
+- **Speed:** about half a second on a desktop, against about 20 s for the model.
+- **Education:** none. No styling surface reads this.
+
 ## [Unreleased] — A set of two rows puts both on the builder canvas — 2026-12-24
 
 ### Why

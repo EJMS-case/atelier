@@ -20,7 +20,7 @@ import RequestReadBack from "./features/stylist/RequestReadBack.jsx";
 import { autoColorPairs } from "./utils/wardrobe-coverage.js";
 import {
   RECENT_LOOKS_KEY,
-  loadLocalItems, saveLocalItems, loadApiKey, saveApiKey, loadRmbgKey, saveRmbgKey,
+  loadLocalItems, saveLocalItems, loadApiKey, saveApiKey,
   loadSetsMeta, saveSetsMeta, loadStylePrefs, loadAboutMe,
   loadActiveClosetId, saveActiveClosetId, loadClosets, saveClosets,
   migrateLocalStorage,
@@ -268,7 +268,6 @@ export default function App() {
   const [editingPlan, setEditingPlan] = useState(null); // { iso, plan }
   const [feedbackScores, setFeedbackScores] = useState({});    // F2 — aggregate item scores
   const [apiKey,     setApiKey]     = useState(() => loadApiKey());
-  const [rmbgKey,    setRmbgKey]    = useState(() => loadRmbgKey());
   const [syncStatus, setSyncStatus] = useState("idle"); // idle | syncing | synced | error
   const [editItem,   setEditItem]   = useState(null);
   // Where an "In Your Looks" row sends her (owner, 2026-09-18): the Planner
@@ -2452,7 +2451,7 @@ export default function App() {
 
       {/* ── ADD ── */}
       {view === "add" && (
-        <BulkAddView key={addSeed?.wishId || "add"} seed={addSeed} rmbgKey={rmbgKey} apiKey={apiKey}
+        <BulkAddView key={addSeed?.wishId || "add"} seed={addSeed} apiKey={apiKey}
           onBack={() => { const back = addSeed ? "shop" : "closet"; setAddSeed(null); setView(back); }}
           onAdd={async (newItems) => {
             // A bought wish: check it off with the new piece named BEFORE the
@@ -2483,7 +2482,6 @@ export default function App() {
           logs={wearData.logs}
           plans={wearData.plans}
           wearStats={wearData.stats}
-          rmbgKey={rmbgKey}
           onSave={async (fields) => {
             const result = await updateItem(editItem.id, fields);
             if (result?.ok) setView(editReturnView || "closet");
@@ -2991,12 +2989,10 @@ export default function App() {
       {view === "settings" && (
         <SettingsView
           apiKey={apiKey}
-          rmbgKey={rmbgKey}
           items={items}
           onUpdateItem={updateItem}
-          onSave={(k, rk, opts = {}) => {
+          onSave={(k, opts = {}) => {
             saveApiKey(k);  setApiKey(k);
-            saveRmbgKey(rk); setRmbgKey(rk);
             // Auto-save (silent) doesn't navigate; only the explicit
             // Save Settings button bounces back home.
             if (!opts.silent) setView("home");

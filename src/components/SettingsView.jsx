@@ -11,39 +11,28 @@ import { MODEL_TOP } from "../constants/models.js";
 import { autoDetectItem } from "../lib/anthropic.js";
 import AccountPanel from "./AccountPanel.jsx";
 
-export default function SettingsView({ apiKey, rmbgKey, onSave, onBack, items = [], onUpdateItem, onAddItems, onForceSync }) {
+export default function SettingsView({ apiKey, onSave, onBack, items = [], onUpdateItem, onAddItems, onForceSync }) {
   const [key,          setKey]          = useState(apiKey);
-  const [rmbg,         setRmbg]         = useState(rmbgKey);
   const [showK,        setShowK]        = useState(false);
-  const [showR,        setShowR]        = useState(false);
-  // Auto-save indicators that flash briefly after a key change persists —
-  // one per key card, so editing the Anthropic key doesn't flash "JUST
-  // SAVED" on the Remove.bg card and vice versa.
+  // Auto-save indicator that flashes briefly after a key change persists.
   // The "Save Settings" button at the bottom used to be the only way to
   // persist the API key — users typed it in, didn't tap save, and then got
   // "Add your API key first" errors from Style Me. Now we debounce-save
   // every change so typing alone is enough.
   const [anthJustSaved, setAnthJustSaved] = useState(false);
-  const [rmbgJustSaved, setRmbgJustSaved] = useState(false);
   useEffect(() => {
-    const keyChanged  = key !== apiKey;
-    const rmbgChanged = rmbg !== rmbgKey;
-    if (!keyChanged && !rmbgChanged) return;
+    if (key === apiKey) return;
     // Both timers are tracked so the effect's REAL cleanup clears them —
     // a cleanup returned from inside a setTimeout callback is a no-op.
     const timers = [];
     timers.push(setTimeout(() => {
-      onSave(key, rmbg, { silent: true });
-      if (keyChanged)  setAnthJustSaved(true);
-      if (rmbgChanged) setRmbgJustSaved(true);
-      timers.push(setTimeout(() => {
-        setAnthJustSaved(false);
-        setRmbgJustSaved(false);
-      }, 1800));
+      onSave(key, { silent: true });
+      setAnthJustSaved(true);
+      timers.push(setTimeout(() => setAnthJustSaved(false), 1800));
     }, 500));
     return () => timers.forEach(clearTimeout);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, rmbg]);
+  }, [key]);
   const [batchRunning, setBatchRunning] = useState(false);
   const [fSyncRunning, setFSyncRunning] = useState(false);
   const [fSyncProg,    setFSyncProg]    = useState(null);
@@ -191,7 +180,6 @@ export default function SettingsView({ apiKey, rmbgKey, onSave, onBack, items = 
   };
 
   const handleBatchBgRemoval = async () => {
-    if (!rmbg) return;
     const toProcess = itemsNeedingBg;
     if (!toProcess.length) return;
     batchStop.current = false;
@@ -203,8 +191,12 @@ export default function SettingsView({ apiKey, rmbgKey, onSave, onBack, items = 
       const item = toProcess[i];
       try {
         const base64 = await imageToBase64(item.image);
-        const result = await stripBackground(base64, { rmbgKey: rmbg });
-        if (result.has_bg) { errors++; continue; } // both Remove.bg and fallback gave up
+        const result = await stripBackground(base64);
+        if (result.has_bg) { // couldn't be cut; the original stays
+          errors++;
+          setBatchProgress({ done: i + 1, total: toProcess.length, errors });
+          continue;
+        }
         const trimmed = await trimTransparentBorders(result.image);
         const compressed = await compressImage(trimmed, PHOTO_MAX_DIM, 0.9, true);
         const url = await sb.uploadImage(item.id, compressed);
@@ -288,36 +280,6 @@ export default function SettingsView({ apiKey, rmbgKey, onSave, onBack, items = 
         </p>
       </div>
 
-      {/* Remove.bg key */}
-      <div style={s.settingsCard}>
-        <div style={{...s.settingsTitle, display: "flex", alignItems: "center", gap: 8}}>
-          ✦ Remove.bg API Key
-          {rmbgKey && (
-            <span style={{ fontSize: 10, color: "var(--color-success)", letterSpacing: "0.06em", fontWeight: 600 }}>
-              {rmbgJustSaved ? "✓ JUST SAVED" : "✓ SAVED"}
-            </span>
-          )}
-        </div>
-        <p style={s.settingsSub}>
-          Automatically removes backgrounds from clothing photos on upload. Free tier includes 50 images/month. Auto-saves as you type.
-        </p>
-        <div style={{position:"relative"}}>
-          <input type={showR?"text":"password"} placeholder="your-removebg-key"
-            value={rmbg} onChange={e=>setRmbg(e.target.value)}
-            style={{...s.input,width:"100%",fontFamily:"monospace",fontSize:13,paddingRight:60}}/>
-          <button style={s.showHideBtn} onClick={()=>setShowR(v=>!v)}>
-            {showR?"hide":"show"}
-          </button>
-        </div>
-        <p style={{...s.settingsSub,marginTop:6}}>
-          Get your free key at <a href="https://www.remove.bg/api" target="_blank" rel="noreferrer" style={{color:"var(--color-ink)"}}>remove.bg/api</a>
-        </p>
-      </div>
-
-      {/* Settings is plumbing only — account, keys, photo tools, sync. The
-          Style Profile and the specialty tools (Style Intelligence, Color
-          Advisor, Shopping, Visual AI) live on Home (owner, 2026-09-17). */}
-
       {/* Batch Background Removal */}
       <div style={s.settingsCard}>
         <div style={s.settingsTitle}>✦ Photo Backgrounds</div>
@@ -339,23 +301,21 @@ export default function SettingsView({ apiKey, rmbgKey, onSave, onBack, items = 
 
         {itemsUnknownBg.length > 0 && (
           <p style={s.settingsSub}>
-            {itemsUnknownBg.length} item{itemsUnknownBg.length === 1 ? "" : "s"} haven't been checked yet. Run the detector first — it's free and updates the counts above without using any Remove.bg credits.
+            {itemsUnknownBg.length} item{itemsUnknownBg.length === 1 ? "" : "s"} haven't been checked yet. Run the detector first — it's free and updates the counts above.
           </p>
         )}
         {itemsNeedingBg.length > 0 && (
           <p style={s.settingsSub}>
-            {itemsNeedingBg.length} item{itemsNeedingBg.length === 1 ? "" : "s"} still have white backgrounds. Remove.bg will strip and tightly crop each one (1 credit per item).
+            {itemsNeedingBg.length} item{itemsNeedingBg.length === 1 ? "" : "s"} still {itemsNeedingBg.length === 1 ? "has its" : "have their"} background. Atelier cuts each one out on this device and crops it tight. It's free, and a photo it isn't sure about is left as it is.
           </p>
         )}
         {itemsNeedingBg.length === 0 && itemsUnknownBg.length === 0 && (
           <p style={s.settingsSub}>All photos are clean. Use "Trim photos to the garment" below if any still have padding around the item.</p>
         )}
 
-        {/* Remove.bg batch */}
         {!batchRunning && !batchDone && itemsNeedingBg.length > 0 && (
-          <button style={{...s.btnPrimary, width:"100%", marginBottom:8}} onClick={handleBatchBgRemoval}
-            disabled={!rmbg}>
-            {!rmbg ? "Add Remove.bg key above first" : `Remove Backgrounds (${itemsNeedingBg.length} item${itemsNeedingBg.length===1?"":"s"})`}
+          <button style={{...s.btnPrimary, width:"100%", marginBottom:8}} onClick={handleBatchBgRemoval}>
+            {`Remove Backgrounds (${itemsNeedingBg.length} item${itemsNeedingBg.length===1?"":"s"})`}
           </button>
         )}
         {batchRunning && (
@@ -460,7 +420,7 @@ export default function SettingsView({ apiKey, rmbgKey, onSave, onBack, items = 
       </div>
 
       <button style={{...s.btnPrimary,width:"100%"}}
-        onClick={() => onSave(key, rmbg)} disabled={!key.trim()}>
+        onClick={() => onSave(key)} disabled={!key.trim()}>
         Save Settings
       </button>
 
