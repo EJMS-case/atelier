@@ -24,6 +24,18 @@ test("0042 adds the day's plan and weather, behind the same code", () => {
   assert.doesNotMatch(sql, /\b(price_paid|brand|stylist_line|activity)\b/i);
 });
 
+test("0043 adds her arrangement and leaves jewelry out, behind the same code", () => {
+  const sql = readFileSync("supabase/migrations/0043_widget_arrangement.sql", "utf8").replace(/--.*$/gm, "");
+  assert.match(sql, /exists \(select 1 from ok\)/);
+  assert.match(sql, /length\(coalesce\(feed_token, ''\)\) >= 24/);
+  assert.match(sql, /'p', p, 'a', a/);
+  assert.doesNotMatch(sql, /create policy|grant select|using \(true\)/i);
+  assert.doesNotMatch(sql, /\b(price_paid|brand|stylist_line|activity)\b/i);
+  const jewelry = new RegExp(sql.match(/~\* '([^']+)'/)[1], "i");
+  for (const sub of ["Earrings", "Necklaces", "Jewelry", "Pins / Brooches", "Bracelets", "Rings"]) assert.match(sub, jewelry);
+  for (const sub of ["Opaque", "Semi-Opaque", "Sheer", "Fishnet", "Scarves & Twillys", "Silk / Twilly"]) assert.doesNotMatch(sub, jewelry);
+});
+
 test("the feed is gated by its code and opens no table", () => {
   const sql = readFileSync("supabase/migrations/0041_widget_outfits.sql", "utf8").replace(/--.*$/gm, "");
   assert.match(sql, /exists \(select 1 from ok\)/);

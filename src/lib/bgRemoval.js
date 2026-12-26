@@ -1,90 +1,65 @@
 // ── BACKGROUND REMOVAL ───────────────────────────────────────────────────────
-// Tries Remove.bg first (fast, highest quality) when a key is configured,
-// then falls back to @imgly/background-removal (free, in-browser WASM) when
-// the lib is installed. On any failure we return the original image and flag
-// has_bg: true so the UI can surface a TODO to the user.
+// Everything runs on her device: no key, no credits, no service that can close.
+// (Remove.bg was first in line until its API shut down on 2026-12-01.)
 //
-// QUALITY GATE (2026-08-19, owner screenshot): a removal can "succeed" while
-// returning a ghost matte — her brown tote came back with opaque handles but
-// the whole body at ~15–20% alpha, one Save-tap from overwriting the only
-// copy of the photo with a washed-out cutout. Every successful removal is now
-// assessed (assessCutout → assessAlphaMatte); a ghosted Remove.bg result
-// falls through to imgly, a ghosted imgly result is REJECTED and the original
-// kept (has_bg: true, reason "bad_matte"). Callers already treat has_bg: true
-// as "removal didn't happen", so the gate needs no call-site changes — only
-// EditItemView reads `reason`/`rmbg_error` to explain what went wrong.
+//   1. A photo that is already cut out (iPhone's press-and-hold) is left alone.
+//   2. utils/flat-backdrop.js cuts a garment off a plain backdrop, the photo a
+//      store publishes. Instant, and it declines anything it is unsure of.
+//   3. @imgly/background-removal, a model run in the browser, takes the rest.
+//      It is an ~88 MB download the first time.
+//
+// On failure the original comes back with has_bg: true, so callers can treat
+// that as "removal didn't happen" and never overwrite the only copy.
+//
+// QUALITY GATE (2026-08-19, owner screenshot): the model can "succeed" with a
+// ghost matte: her brown tote came back with opaque handles and the whole body
+// at ~15–20% alpha. Every cutout is assessed (assessCutout → assessAlphaMatte)
+// and a ghost is rejected.
 
-import { blobToDataUrl, assessCutout } from "../utils/images.js";
-
-const REMOVE_BG_URL = "https://api.remove.bg/v1.0/removebg";
+import { blobToDataUrl, assessCutout, compressImage, cutPlainBackdrop, PHOTO_MAX_DIM } from "../utils/images.js";
+import { logAiError } from "./ai/logError.js";
 
 /**
  * @typedef {Object} BgResult
- * @property {string}  image       - data URL (transparent PNG if stripped, otherwise original)
- * @property {boolean} has_bg      - true if the original background is still present
- * @property {string}  source      - "remove.bg" | "imgly" | "original"
- * @property {string}  [reason]    - when has_bg: why removal was not kept
- *                                   ("bad_matte" | "no_remover" | "failed")
- * @property {string}  [rmbg_error]- Remove.bg's failure message, when it was tried and failed
+ * @property {string}  image    - data URL (transparent PNG if stripped, otherwise original)
+ * @property {boolean} has_bg   - true if the original background is still present
+ * @property {string}  source   - "already" | "backdrop" | "imgly" | "original"
+ * @property {string}  [reason] - when has_bg: "bad_matte" | "failed"
  */
 
 /**
- * Strip the background from a clothing photo, with layered fallbacks.
+ * Strip the background from a clothing photo.
  *
- * @param {string}  base64DataUrl
- * @param {Object}  [opts]
- * @param {string}  [opts.rmbgKey]   - Remove.bg API key; skipped if absent
- * @param {boolean} [opts.useImgly]  - if true, lazy-load @imgly when rmbg fails or is absent
+ * @param {string} base64DataUrl
  * @returns {Promise<BgResult>}
  */
-export async function stripBackground(base64DataUrl, opts = {}) {
-  const { rmbgKey, useImgly = true } = opts;
-  let rmbgError;
-  let sawBadMatte = false;
+export async function stripBackground(base64DataUrl) {
+  // Every caller stores at PHOTO_MAX_DIM, so work at it: a 12MP original would
+  // only cost the phone memory. PNG, so an existing cutout keeps its alpha.
+  const photo = await compressImage(base64DataUrl, PHOTO_MAX_DIM, 0.9, true);
 
-  // 1. Remove.bg
-  if (rmbgKey) {
-    try {
-      const image = await removeBgApi(base64DataUrl, rmbgKey);
-      if (await matteIsBad(image)) {
-        // Rare for Remove.bg, but don't ship a ghost — let imgly try.
-        sawBadMatte = true;
-        console.warn("[bgRemoval] Remove.bg returned a ghosted matte, trying fallback");
-      } else {
-        return { image, has_bg: false, source: "remove.bg" };
-      }
-    } catch (e) {
-      rmbgError = e.message;
-      console.warn("[bgRemoval] Remove.bg failed, trying fallback:", e.message);
-    }
+  const before = await assessCutout(photo);
+  if (before && before.coverage < 0.98) return { image: photo, has_bg: false, source: "already" };
+
+  const cut = await cutPlainBackdrop(photo);
+  if (cut.ok && !(await matteIsBad(cut.image))) {
+    return { image: cut.image, has_bg: false, source: "backdrop" };
   }
 
-  // 2. @imgly (lazy-loaded, only when we actually need it so the WASM model
-  //    isn't pulled for users whose Remove.bg key works every time)
-  if (useImgly) {
-    try {
-      const image = await imglyStrip(base64DataUrl);
-      if (await matteIsBad(image)) {
-        // The local model's known failure mode: large uniform regions come
-        // back semi-transparent. Keep the original instead of the ghost.
-        sawBadMatte = true;
-        console.warn("[bgRemoval] imgly returned a ghosted matte, keeping original");
-      } else {
-        return { image, has_bg: false, source: "imgly" };
-      }
-    } catch (e) {
-      console.warn("[bgRemoval] imgly fallback failed:", e.message);
-    }
+  let reason, error;
+  try {
+    const image = await imglyStrip(photo);
+    if (!(await matteIsBad(image))) return { image, has_bg: false, source: "imgly" };
+    reason = "bad_matte";
+    error = "imgly returned a ghosted matte";
+  } catch (e) {
+    reason = "failed";
+    error = e;
   }
-
-  // 3. Give up — keep original, flag has_bg for the UI to show a TODO badge.
-  return {
-    image: base64DataUrl,
-    has_bg: true,
-    source: "original",
-    reason: sawBadMatte ? "bad_matte" : (!rmbgKey && !useImgly ? "no_remover" : "failed"),
-    ...(rmbgError ? { rmbg_error: rmbgError } : {}),
-  };
+  // She sees "couldn't separate it"; the row says which step gave up and why.
+  console.warn("[bgRemoval] kept the original:", cut.reason, error);
+  logAiError("bg_removal", { reason, backdrop: cut.reason || "ghost" }, error);
+  return { image: base64DataUrl, has_bg: true, source: "original", reason };
 }
 
 // True only when the cutout is confidently ghosted. An unreadable matte
@@ -94,32 +69,10 @@ async function matteIsBad(image) {
   return verdict ? !verdict.ok : false;
 }
 
-async function removeBgApi(base64DataUrl, key) {
-  const base64 = base64DataUrl.split(",")[1];
-  const form = new FormData();
-  form.append("image_file_b64", base64);
-  form.append("size", "auto");
-  form.append("format", "png");
-  const res = await fetch(REMOVE_BG_URL, {
-    method: "POST",
-    headers: { "X-Api-Key": key },
-    body: form,
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error(err?.errors?.[0]?.title || `Remove.bg ${res.status}`);
-  }
-  const blob = await res.blob();
-  return await blobToDataUrl(blob);
-}
-
 async function imglyStrip(base64DataUrl) {
-  // Dynamic import so users who never hit the fallback don't download the WASM
-  // bundle — Vite splits @imgly (and its onnx runtime) into lazy chunks that
-  // only fetch when this line runs. If the package isn't installed, this
-  // import throws and the caller falls through to the "original" path.
-  const mod = await import("@imgly/background-removal").catch(() => null);
-  if (!mod?.removeBackground) throw new Error("@imgly/background-removal not installed");
+  // Dynamic import: Vite splits @imgly (and its onnx runtime) into lazy chunks
+  // that only fetch when this line runs.
+  const mod = await import("@imgly/background-removal");
   const blob = await mod.removeBackground(base64DataUrl);
   return await blobToDataUrl(blob);
 }

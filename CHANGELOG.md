@@ -2,6 +2,169 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — The widget draws each look as she arranged it, and the day link goes live — 2026-12-26
+
+### Why
+
+Owner: *"Do you think it can show the outfit like it does in planner view? The way I arrange it?"*, then *"you can remove the jewelry. Keep stockings!"* And a tap on the widget opened Home, not the day: the 12-24 day link had never been merged.
+
+### Changed
+
+- **Migration 0043 (applied live 2026-12-26)** replaces `widget_outfits` in place. Each look also carries `a`: her arrangement, back to front, as `[piece key, x, y, w, h, flip]` in percent of the builder's 3:4 canvas; null when the day has no hand-made one. Only builder layouts count (every entry has a `z`), the same test `EditorialCollage` makes.
+- **Jewelry is left out of the feed** (Accessories filed as earrings, necklaces, jewelry, brooches, bracelets, rings). Stockings, belts, bags and scarves stay. The app itself still shows jewelry everywhere.
+- **`#day=` and migrations 0041–0042 (entries below) merge with this.** Both migrations were already live.
+
+### Readers checked
+
+- `widget_outfits` → the `widget-feed` edge function (passes the reply through, no change) → the "Atelier Today" widget, which draws `a` in every Home Screen size and falls back to even tiles when it is null. No reader in `src/`.
+- `planned_outfits.layout_data` / `outfit_logs.layout_data`: read only, in `CalendarView.layoutFor`'s order (the plan's, else its log's).
+- `plannerFocusDay`, `view` / `viewRef`, `window.location.hash`: as named in the 12-24 entry; rechecked after merging the two audit PRs.
+
+### Nothing undone
+
+- 0026–0031, 0038, 0041, 0042: the code check, the 14-day window and the grants are unchanged; no table is opened.
+- 10-04 planner square: untouched. The widget copies what it shows. The collage engine still never drops a piece; the jewelry choice lives in the feed alone.
+- Live rows: 11 looks in the window, all 11 with an arrangement that places every piece the look lists; a wrong code still gets null.
+
+### Downstream
+
+- **Efficiency:** no AI call; about 30 bytes per piece in the feed.
+- **Effectiveness:** the widget and the planner show the same look. Generation is untouched.
+- **Speed:** about 1 KB in the boot chunk, for the day link.
+- **Education:** none. The widget only reads.
+
+## [Unreleased] — Code audit, part 2: the clean-up — 2026-12-26
+
+### Why
+
+Owner: *"Run an audit of the code and clean it up please."* Part 1 fixed the bugs; this removes what nothing uses and corrects what was untrue.
+
+### Changed
+
+- **Wish list text was wrong.** It said Style Me, the chat, Evaluate and trips read your wishes. They haven't since 2026-11-22: only shopping does, and it says so now.
+- **Home's "today" card** redraws when the closet finishes loading; a piece from the other closet could be missing until the next visit.
+- **Removed:** a second `describeLookLine` (Style Me now uses `learning.js`'s), recap's copy of `sigOf`, the sampler's unused `filterByWeather` option, `formatInventory`'s old per-tap "just shown" tag (it rides the request since 12-08), `sb.fetchStylistChats`, a try/catch that only rethrew, an `if` that was always true, an unused icon, unused imports and re-exports.
+- **Comments** that described the closed anon-key hole, stored wear counts and old wish behaviour.
+- **Dependencies:** `zod` 4.6.7, `@supabase/auth-js` 2.121, `npm audit fix`; `@babel/parser` and `@babel/traverse` declared (a test imports them). Known alerts went from 13 to 4. The four left are the local dev server (needs a new major of Vite) and the copy of zod inside the background remover, which only reads its own settings.
+
+### Readers checked
+
+- `describeLookLine`: Style Me's loved, disliked and recent lines, and `learning.js`. Same words as before.
+- `formatInventory`: Style Me and the live matrix script; neither passed the option.
+- `sampleClosetItems`: Style Me is the only app caller and never passed `filterByWeather`.
+- `sigOf`: recap's candidates.
+- No other readers for what was deleted (checked with knip and grep).
+
+### Nothing undone
+
+- 12-08 cached inventory: three whole Style Me requests, built before and after this change, are byte-identical. 11-22 wishes stay out of every look; only the text changed.
+- Live rows: none read or written by this change; the 608 pieces are untouched.
+
+### Downstream
+
+- **Efficiency:** slightly less code; no prompt or network change.
+- **Effectiveness:** the wish list says what it does.
+- **Speed:** unchanged.
+- **Education:** unchanged; every signal still flows through `learning.js`.
+
+## [Unreleased] — Code audit, part 1: saves that lost data, and looks that broke — 2026-12-26
+
+### Why
+
+Owner: *"Run an audit of the code and clean it up please."* This part is the bugs. The clean-up (dead code, stale comments, dependencies) follows in its own PR.
+
+### Fixed: saves
+
+- **The closet list has one writer** (`features/closet/useClosetItems.js`). Each save used to put back the list it had captured before it waited: a batch of ten background removals kept only the last on screen, and an edit made during a batch was overwritten. Saves now run one at a time per piece and send the piece as it is at that moment.
+- **A failed read is no longer "nothing there".** Planner, trip, saved-look and photo reads throw. A failed read of a day used to let the next save replace that whole day.
+- **A list a screen saves whole** (★ to bring next time, wish list, brand finds, your preferences, chat lessons) goes through `lib/settingCopy.js`: changes made after a failed read are replayed on the stored list instead of replacing it. A save that fails says so.
+- **Trip days**: one save at a time per day, the day re-read before Atelier styles it; the saved arrangement and linked look go only when the first look's pieces change.
+- **♥ then Save on one Style Me card is one saved look**, also after a failed try.
+- **A replaced photo drops its old thumbnail wherever it uploads**, Force Sync included.
+- **The planner refetches after something was written to it while it was closed.**
+
+### Fixed: looks
+
+- **Style Me never ships a look with no shoes** because the bootie swap found nothing or a retry came back broken. The swap reaches past the room's shoes before giving up.
+- **Trip styling has room to answer**: 28,000 tokens and 5 minutes. Live: the 2026-12-24 run spent all of its ~11,900 tokens thinking and returned no looks.
+- **An empty answer is retried**, and a retry names your requested pieces by the ids the stylist can see.
+- **The prompt stopped contradicting itself** on short sleeves in the cold, on "one of the 3 looks" when one is asked for, and on whether the trend brief was researched.
+- **On a trip, Style Me and Home read the weather where you are.** They read the home closet's.
+- **A run about a different look takes over** in Evaluate; the old answer can't appear on the new look.
+- The 3-day anti-repeat counts New York days.
+
+### Readers checked
+
+- `items` / `setItems`: every writer in `App.jsx` goes through `commitItems` / `saveRow`; no other file writes the list.
+- `fetchPlansBetween`, `fetchAllPlans`, `fetchTripsBetween`, `fetchOutfitLogs`, `listStorageImages`, `deletePlan` (now throw): App, CalendarView, TripDetailView, LooksView, OutfitHistory, StyleProfileView, SettingsView, `learning.js`, `displaced.js`. Each keeps what it had, says so, or passes the error up.
+- `getSettingJson` / `saveSettingJson`: brand finds, wish list, ★ map, verdicts, gaps, standing preferences, lessons, trend brief, share link, Brand Atlas, rotation.
+- `refreshWearData` can resolve `null`: its two readers in App handle it.
+- `planRowOver`, `displacedLogRows`: the builder save, the day sheet, new trips.
+- `personalGrounding({ wardrobe })`: chat, Evaluate, trips, discovery.
+- `startRun({ about })`: Evaluate and the trip preview; other runs pass none and behave as before.
+
+### Nothing undone
+
+- 12-08 anti-repeat and cached inventory: intact; per-request words still ride `dynamicBody`, and `rotation.test` holds byte-identity.
+- 11-22 "no booties with skirts": still held by the swap. It now has more shoes to choose from, never fewer.
+- 11-12 a look owns its occasions, 10-04 planner loads what the grid shows: intact (the walk's REST-log check passes).
+- 12-26 background removal: intact; its failure alert is unchanged.
+- Live rows: 608 pieces, 178 planned days, 225 saved looks, 1 active trip, 11 photos left to re-crop. Nothing was written to her data.
+
+### Review
+
+A fresh reviewer read the diff and found nine problems; all nine are fixed here. The worst two were in this diff: restyling a trip would have emptied packed rows from the suitcase, and one failed read at launch would have hidden every heart.
+
+### Tested
+
+- New suite `test:saves`; cases added to the watchdog, hem-shoes, background-run, wear-stats and trip-pool suites. The walk opens every screen with mocked data. Not tested on an iPhone or with live Anthropic calls.
+
+### Downstream
+
+- **Efficiency:** one extra read of a day before Atelier styles it. A trip run may use more tokens than before; it used to use them and return nothing.
+- **Effectiveness:** shoes, arms and requested pieces hold in Style Me; the trip pass finishes.
+- **Speed:** no added wait on a tap. A trip run may take up to 5 minutes, in the background.
+- **Education:** hearts, edits and lessons survive a bad connection, so what Atelier learns from is complete. Editing a worn look updates that day's record.
+
+## [Unreleased] — Background removal without Remove.bg — 2026-12-26
+
+### Why
+
+Owner's screenshot: *"Remove.bg error: API Sunset."* Remove.bg shut its API on 2026-12-01. The backup (an in-browser model) also stopped on her phone, and the app told her to check her credits. She asked for a built-in cutter, tested first.
+
+### Changed
+
+- **A built-in cutter for store photos** (`utils/flat-backdrop.js`): reads the backdrop's colour off the border and removes it inward, with its soft shadow and the gaps inside handles, and un-blends the edge so no halo stays. It declines when unsure (busy, faint edge, folds in what it removed, ragged) and the model tries instead.
+- **Remove.bg is gone**: the call, the Settings key card, the App/Edit/Add Items props, the stored key on each device, and the advice about credits.
+- **A photo already cut out is kept as it is.** Add Items flattened a transparent PNG to JPEG, which paints a clear background black; it stays a PNG now.
+- **A failure records why** (`ai_errors`, kind `bg_removal`: which step declined, and the model's error).
+- Settings' batch counts a skipped photo as it goes; a skip on the last photo was missing from the total.
+
+### Tested
+
+- Real photos: the Contour bodysuit (from her screenshot), the Hailee cardigan and the Hailee joggers all cut cleanly in about 0.6 s in desktop Chromium.
+- 169 of her own cutouts, each placed on white, grey and a shaded backdrop with a shadow (507 photos). It cut 355 and declined 152. No clothing lost more than 2% of itself; two belts lost 2.5–4%. A shadowed gap inside a handle or belt loop can stay behind. Limits were set on half the pieces and checked on the other half; the last one (`RAGGED_MAX`) was tightened after seeing silver hoops fail in that second half.
+- Not tested: Safari on an iPhone. The model's failure there is not reproduced or fixed, only logged.
+
+### Readers checked
+
+- `stripBackground` → `EditItemView`, `BulkAddView`, `SettingsView`'s batch. All three read `has_bg` and `image`; only Edit reads `reason`. The `rmbgKey` option and `rmbg_error` are gone from all of them.
+- `loadRmbgKey` / `saveRmbgKey` → `App.jsx` only; removed. `SettingsView.onSave` is now `(key, opts)`, with `App.jsx` its one caller.
+- `styles.rmbgNotice` → Add Items only; renamed `notice`.
+- `compressImage`, `detectTransparency`, `assessCutout`: unchanged.
+
+### Nothing undone
+
+- 2026-08-19 (the ghost-matte gate, the button that never locks): both hold, for the cutter's result too.
+- Live rows: 2 pieces have `has_bg = true` (the Hailee pair). Nothing was written to her data.
+
+### Downstream
+
+- **Efficiency:** no network call for a plain backdrop; the cutter adds a few kB, no dependency.
+- **Effectiveness:** store photos cut again; unsure ones keep the original.
+- **Speed:** about half a second on a desktop, against about 20 s for the model.
+- **Education:** none. No styling surface reads this.
+
 ## [Unreleased] — The widget shows the weather and what she typed — 2026-12-25
 
 ### Why
@@ -60,6 +223,7 @@ The "Atelier Today" widget was filled once a morning by a scheduled Claude sessi
 - **Effectiveness:** the widget shows what the calendar holds. Generation is untouched.
 - **Speed:** nothing added to a save; about 1 KB in the boot chunk.
 - **Education:** none. The widget only reads.
+
 
 ## [Unreleased] — A set of two rows puts both on the builder canvas — 2026-12-24
 

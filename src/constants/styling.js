@@ -257,3 +257,11 @@ export function strategiesFor(occasion) {
     hero: over.hero || STYLING_STRATEGIES.hero,
   };
 }
+
+// The occasion notes speak to a three-look generation ("at least one of the 3
+// looks should be a dress"). A surface that reads or builds ONE look — an
+// advisory read, and Style Me's own single tap — gets that phrasing re-cut:
+// left as written it pushed every single Dinner look toward a dress.
+export function singleLookPhrasing(note) {
+  return String(note || "").replace(/\bat least one of the 3 looks should be a dress\b/i, "a dress is a strong option");
+}

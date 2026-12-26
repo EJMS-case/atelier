@@ -17,7 +17,7 @@ import { buildRecap, monthWindow, wornSinceJudged } from "./recapData.js";
 import { nyToday, friendlyDate } from "../../lib/time.js";
 import { PALETTE } from "../../constants/palette.js";
 import { resolveItemIds } from "../../utils/item-helpers.js";
-import { RUN_KEYS, startRun, useRun, clearRun } from "../../lib/backgroundRun.js";
+import { RUN_KEYS, startRun, useRun } from "../../lib/backgroundRun.js";
 import Thumb from "../../components/Thumb.jsx";
 import LookTile from "../../components/LookTile.jsx";
 
@@ -90,11 +90,12 @@ export default function LookBackCard({ items, wardrobe, favorites = [], apiKey, 
   // whenever the rows arrived after its first paint (35 times from
   // 2026-10-04; every open on 2026-10-20). scripts/hooks-order.test.mjs.
   const stylish = useMemo(() => {
-    if (!recap || run.status !== "done" || !run.result) return null;
+    // A run that failed keeps the picks from the one before it.
+    if (!recap || run.status === "running" || !run.result) return null;
     const byKey = new Map((recap.looks || []).map(l => [`${l.planId}:${l.idx}`, l]));
     return {
       summary: run.result.summary || "",
-      finishedAt: run.finishedAt,
+      finishedAt: run.result.judgedAt || run.finishedAt,
       picks: (run.result.picks || [])
         .map(p => ({ look: byKey.get(`${p.planId}:${p.idx}`), why: p.why, repeats: p.repeats || 1 }))
         .filter(p => p.look),
@@ -160,6 +161,7 @@ export default function LookBackCard({ items, wardrobe, favorites = [], apiKey, 
       // calendar on the next visit, and drop out if she unpins a day.
       return {
         summary,
+        judgedAt: Date.now(),
         window: recap.window,
         picks: picks.map(p => ({ planId: p.look.planId, idx: p.look.idx, why: p.why, repeats: p.repeats })),
       };
@@ -263,7 +265,7 @@ export default function LookBackCard({ items, wardrobe, favorites = [], apiKey, 
             only way back in was grey 10px text beside the heading — it read
             as a date stamp, not a control. It says what is new since. */}
         {stylish && !judging && (
-          <button onClick={() => { clearRun(runKey); runJudge(); }}
+          <button onClick={runJudge}
             style={{ width: "100%", marginTop: 10, padding: "9px 12px", background: "transparent", color: PALETTE.ink, border: `1px solid ${PALETTE.ink}`, borderRadius: 8, fontSize: 12, letterSpacing: "0.06em", cursor: "pointer" }}>
             ↻ Judge my {judgeLabel} again{newSince > 0 ? ` · ${newSince} look${newSince === 1 ? "" : "s"} worn since` : ""}
           </button>

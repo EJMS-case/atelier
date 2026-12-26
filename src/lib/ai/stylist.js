@@ -6,16 +6,14 @@
 
 import { SHOPPING_STYLE_PROFILE, STYLING_PRINCIPLES, strategiesFor, OCCASION_SLOTS } from "../../constants/styling.js";
 import { STYLING_TAXONOMY, normalizeOccasion } from "../../constants/taxonomy.js";
-import { weatherAdjustedSlots } from "../../features/stylist/standard.js";
-import { learnedForStyleMe, describeDateContext } from "../../features/stylist/learning.js";
+import { weatherAdjustedSlots, personalGrounding } from "../../features/stylist/standard.js";
+import { learnedForStyleMe, describeDateContext, describeLookLine } from "../../features/stylist/learning.js";
 import { withoutWishes } from "../../features/shopping/shoppingList.js";
 import { describeInspirationRead } from "../../features/inspiration/inspirationApi.js";
-import { personalGrounding } from "../../features/stylist/standard.js";
 import { COLOR_FAMILIES } from "../../constants/color.js";
 import { buildStylingPrompt } from "../../prompts/styling-system-prompt.js";
 import { sampleClosetItems, formatInventory, COMFORT_OCCASIONS } from "../../utils/closet-sampler.js";
 import { describeStyleFilters } from "../../utils/style-filters.js";
-import { pairingInRequest } from "../../utils/wardrobe-coverage.js";
 import { generateValidatedLooks } from "../../utils/styling-validator.js";
 import { getRecentlySuggestedItems, getRecencyRank, recordSuggestedLooks, loadSuggestionCounts, loadRecentLooks } from "../../utils/rotation-tracker.js";
 import { generateContactSheets } from "../../utils/contact-sheet.js";
@@ -28,6 +26,7 @@ import { summarizeSilhouette } from "../../features/stylist/silhouette.js";
 import { invokeTool, anthropicFetch } from "./toolUse.js";
 import { MODEL_STANDARD, MODEL_STRONG } from "../../constants/models.js";
 import {
+  pairingInRequest,
   describeCorePalette, describeColorCoverage, describeTextureCoverage,
   describePairUnlocks, seasonForDate,
 } from "../../utils/wardrobe-coverage.js";
@@ -111,9 +110,6 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     freeTextRequest: request,
     occasionSlots: slots,
     weather,
-    // filterByWeather intentionally omitted — weather is context for the stylist
-    // to reason with, not a gate that removes items from the pool. The validator's
-    // checkWeatherCompliance catches clear mismatches and retries if needed.
     itemSuggestionCounts,
     recentlySuggestedItems,
     recencyRank,
@@ -211,34 +207,17 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     hero: heroStrategies[i % heroStrategies.length],
   }));
 
-  // Compact TEXT exemplar for one historical look: "[Occasion] color
-  // subcategory + color subcategory…". No W-IDs, so history lines can never
-  // pollute item selection. Shared by loved/disliked/recent-combo lines
-  // (was three hand-copies of the same 12-line body); returns null when
-  // fewer than 2 pieces resolve — a one-piece line teaches nothing.
-  const describeLookLine = (ids, occasion) => {
-    // History RESOLVES, it does not offer: a past look can hold a piece from
-    // the other closet, and describing it from the pick pool silently drops
-    // those pieces from the stylist's picture of her taste. `extras.wardrobe`
-    // is the full wardrobe; it falls back to the pool when absent.
-    const pieces = resolveItemIds(wardrobe, ids)
-      .slice(0, 8)
-      .map(it => `${it.color || it.color_family || ""} ${it.subcategory || it.category}`.trim().replace(/\s+/g, " "));
-    if (pieces.length < 2) return null;
-    return { line: `${occasion ? `[${occasion}] ` : ""}${pieces.join(" + ")}`, pieces };
-  };
-
   // Loved looks → exemplars of the level of polish and the kinds of
   // combinations she rates highly, without copying the exact pieces.
   const lovedLookLines = (lovedLooks || [])
     .slice(0, 5)
-    .map(ll => describeLookLine(ll.garment_ids || ll.items, ll.occasion)?.line)
+    .map(ll => describeLookLine(wardrobe, ll.garment_ids || ll.items, ll.occasion))
     .filter(Boolean);
 
   // Disliked looks: same text-only format as loved looks.
   const dislikedLookLines = (dislikedLooks || [])
     .slice(0, 5)
-    .map(ll => describeLookLine(ll.item_ids || ll.garment_ids || ll.items, ll.occasion)?.line)
+    .map(ll => describeLookLine(wardrobe, ll.item_ids || ll.garment_ids || ll.items, ll.occasion))
     .filter(Boolean);
 
   // Recent combos — the LOOK-combination companion to the item-level rotation
@@ -252,19 +231,19 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     .slice()
     .reverse()
     .map(pl => {
-      const described = describeLookLine(pl.garment_ids || pl.items, pl.occasion);
-      if (!described) return null;
-      const key = [...described.pieces].sort().join("|");
+      const line = describeLookLine(wardrobe, pl.garment_ids || pl.items, pl.occasion);
+      if (!line) return null;
+      const key = describeLookLine(wardrobe, pl.garment_ids || pl.items, "").split(" + ").sort().join("|");
       if (seenComboKeys.has(key)) return null;
       seenComboKeys.add(key);
-      return described.line;
+      return line;
     })
     .filter(Boolean)
     .slice(0, 8);
 
   // Her in-place editor corrections → SWAP LESSONS lines. Pure text (no
   // W-IDs); repeats collapse with a ×N count. See features/stylist/lookEdits.js.
-  const swapLessons = summarizeLookEdits(lookEdits, items);
+  const swapLessons = summarizeLookEdits(lookEdits, wardrobe || items);
 
   // Roadmap A4 — per-occasion hero pieces ("what she RETURNS to"), distilled
   // from raw outfit_logs rows + loved look_feedback rows already fetched by
@@ -272,7 +251,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   // text-only lines, [] on thin data → the prompt block simply doesn't render.
   // The worn record is the calendar plus the logs (wornRecord, from App); the
   // logs alone stop in August (2026-12-08 sweep).
-  const occasionMemory = summarizeOccasionMemory({ logs: wornRecord || outfitLogs, lovedLooks: lovedFeedback, items });
+  const occasionMemory = summarizeOccasionMemory({ logs: wornRecord || outfitLogs, lovedLooks: lovedFeedback, items: wardrobe || items });
 
   // Roadmap A5 — her About Me (Settings) → compact silhouette/proportion
   // guidance for the HER BODY & FIT block. Pure/sync like summarizeLookEdits;
@@ -368,40 +347,34 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
       }
     : undefined;
 
-  let result;
-  try {
-    result = await generateValidatedLooks({
-      apiKey,
-      staticPreamble,
-      inventoryText,
-      dynamicBody,
-      idMap,
-      allItems: items,
-      activeExclusions: [...(styleExcludes || [])],
-      occasionSlots: slots,
-      occasion,
-      weather,
-      contactSheets,
-      forceIncludeIds,
-      // Note-rescued pieces (she tagged them fit for this comfort occasion)
-      // ride the same exemption as "Only" rescues: the sampler let them past
-      // the category ban, so the occasion check must not fail them back out.
-      onlyRescueIds: [...onlyRescueIds, ...occasionNoteIds],
-      onLook: wrappedOnLook,
-      onProgress,
-      sheetMs,
-      // A completion that must choose a piece reaches for what reads now.
-      trendText: trendBrief?.text || "",
-      // Pieces sitting out this tap: the timing row counts how many a look
-      // used anyway (repetition is watched, not refused), and a retry's slot
-      // hints offer the others first.
-      restShortIds: restShort,
-    });
-  } catch (e) {
-    // Streamed looks were already recorded live at stream time — nothing
-    // more to record on failure.
-    throw e;
-  }
+  const result = await generateValidatedLooks({
+    apiKey,
+    staticPreamble,
+    inventoryText,
+    dynamicBody,
+    idMap,
+    allItems: items,
+    activeExclusions: [...(styleExcludes || [])],
+    occasionSlots: slots,
+    occasion,
+    weather,
+    contactSheets,
+    forceIncludeIds,
+    lookCount,
+    // Note-rescued pieces (she tagged them fit for this comfort occasion)
+    // ride the same exemption as "Only" rescues: the sampler let them past
+    // the category ban, so the occasion check must not fail them back out.
+    onlyRescueIds: [...onlyRescueIds, ...occasionNoteIds],
+    onLook: wrappedOnLook,
+    onProgress,
+    sheetMs,
+    // A completion that must choose a piece reaches for what reads now.
+    trendText: trendBrief?.text || "",
+    // Pieces sitting out this tap: the timing row counts how many a look
+    // used anyway (repetition is watched, not refused), and a retry's slot
+    // hints offer the others first.
+    restShortIds: restShort,
+  });
 
   if (result.looks) {
     // Streamed looks are already in the rotation memory (recorded live);
@@ -556,6 +529,7 @@ async function invokeShoppingTool(opts, key) {
       if (Array.isArray(result?.[key]) && result[key].length > 0) return result;
       lastErr = new Error("the analysis came back empty");
     } catch (e) {
+      if (e?.status === 401) throw e; // a wrong key is wrong twice
       lastErr = e;
     }
   }
@@ -611,7 +585,7 @@ ${grounding ? `
 EVERYTHING THE APP KNOWS ABOUT HER (her fingerprint, how she wears things, what she loves and builds, what she's drawn to, her shopping list, the last analysis — extend THIS direction):
 ${grounding}
 ` : ""}
-Return ONLY the gaps that are real — zero to six. A closet this considered may have two; say so rather than padding. Weigh, in order:
+Return ONLY the gaps that are real — one to six. A closet this considered may have two; say so rather than padding. Weigh, in order:
 1. A CORE-PALETTE COLOR MISSING FROM AN ANCHOR CATEGORY is the sharpest kind of gap — if she lives in navy and burgundy but owns no navy bag, a navy bag beats any generic "essential". Read the COLOR × CATEGORY COVERAGE lines and act on them. A colour the coverage line shows she OWNS in a category is not a gap in that category — one navy bag means she has a navy bag.
 2. IN-FASHION PAIRINGS ONE PURCHASE AWAY — one right piece that activates a pairing against many pieces she already owns is maximum leverage per dollar.
 3. The rooms she actually dresses for (above, when listed) and the season ahead (next 3 months from today's date), with the season's brief when present.

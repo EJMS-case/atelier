@@ -26,7 +26,7 @@ import Thumb from "../../components/Thumb.jsx";
 import { dueToStartLine } from "../planner/tripStatus.js";
 
 
-export default function HomeView({ items, wardrobe, activeCloset, favorites, apiKey, plans, wearStats, onRefreshWearData, onOpenPlanner, dueTrip, onOpenTrip, onOpenDay, onOpenStyle, onStyleRequest, onEditItem, onStyleItem, brandDiscovery, onOpenDiscovery, onOpenShop, onOpenBringNext, bringNextSub, onNavigate }) {
+export default function HomeView({ items, wardrobe, herePlace, favorites, apiKey, plans, wearStats, onRefreshWearData, onOpenPlanner, dueTrip, onOpenTrip, onOpenDay, onOpenStyle, onStyleRequest, onEditItem, onStyleItem, brandDiscovery, onOpenDiscovery, onOpenShop, onOpenBringNext, bringNextSub, onNavigate }) {
   // Anchor to NYC time like the rest of the app — `toISOString()` is UTC
   // which flips the date forward in the evening for users west of UTC.
   const todayIso = nyToday();
@@ -82,22 +82,23 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
     return mostWornByRoom(applyWearStats(record, wearStats), 8, { since: wornSince });
   }, [wardrobe, items, wearStats, wornSince]);
 
-  // Today's weather bucket at the ACTIVE CLOSET's location (cached 6h by
-  // lib/weather.js; NYC fallback when the closet lacks coords) — the
+  // Today's weather bucket where she is (App's herePlace: the active closet,
+  // or a trip's destination; cached 6h by lib/weather.js) — the
   // neglected list is only useful if what it surfaces is wearable THIS week,
   // not a wool coat in August. Null until the forecast resolves (or on
   // failure), in which case the list simply isn't season-filtered.
   const [todayBucket, setTodayBucket] = useState(null);
   useEffect(() => {
     let live = true;
-    fetchClosetForecast(activeCloset)
-      // The forecast map is keyed by the closet's LOCAL dates — look up the
-      // closet's "today", not NY's.
-      .then(f => { if (live) setTodayBucket(f?.[todayInTz(activeCloset?.timezone)]?.bucket || null); })
+    setTodayBucket(null);
+    if (!herePlace) return;
+    fetchClosetForecast(herePlace)
+      // The forecast map is keyed by the place's LOCAL dates — look up its
+      // "today", not NY's.
+      .then(f => { if (live) setTodayBucket(f?.[todayInTz(herePlace.timezone)]?.bucket || null); })
       .catch(() => {});
     return () => { live = false; };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayIso, activeCloset?.id]);
+  }, [todayIso, herePlace]);
 
   // The weather every wear-it-this-week nudge on Home dresses for: the colder
   // of today's forecast and the month (resurfaceBucket), so one mild October
@@ -185,7 +186,7 @@ export default function HomeView({ items, wardrobe, activeCloset, favorites, api
     // other room, so it resolves against the wardrobe. `items` stays scoped
     // below, where the question really is "what's resting in THIS closet".
     () => resolveItemIds(wardrobe || items, flattenPlanItemIds(todayPlan)),
-    [items, todayPlan],
+    [wardrobe, items, todayPlan],
   );
 
   return (

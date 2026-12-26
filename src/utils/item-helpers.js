@@ -1062,7 +1062,9 @@ export function mergeItems(sbItems, localItems) {
   const merged = sbItems.map(it => {
     const local = localMap[it.id];
     if (local?.pending_sync) {
-      return { ...it, ...local };
+      // localStorage drops a photo that never uploaded, so a pending row can
+      // arrive with none: the server's photo stands in.
+      return { ...it, ...local, image: local.image || it.image || null };
     }
     // Server image wins when present — otherwise a server-side image change
     // (bulk re-cut, photo replacement) can never reach a device that holds a

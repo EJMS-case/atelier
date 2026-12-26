@@ -7,11 +7,11 @@
 // rarely-suggested-first (step 5) so lifetime heroes trail the inventory.
 
 import { normalizeOccasion, weatherMatches, isGarment } from "../constants/taxonomy.js";
-import { slotForItem, isCompleteSetItem, isHosieryItem, isBootItem, isSandalFormItem, isBlazerItem, classifierNotes, promptNotes, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, formalityOf, noteNamesOccasion, noteVetoesOccasion, lineWearsTo, readsAsOffice, workhorseAtDinner, OFFICE_GATED_ROOMS } from "./item-helpers.js";
+import { slotForItem, isCompleteSetItem, isHosieryItem, isBootItem, isSandalFormItem, classifierNotes, promptNotes, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, formalityOf, noteNamesOccasion, noteVetoesOccasion, readsAsOffice, workhorseAtDinner, OFFICE_GATED_ROOMS } from "./item-helpers.js";
 // The room vocabulary lives beside classifierNotes in item-helpers.js (it is
 // read by the stylist's LOOK FACTS and the trip packer too); re-exported so
 // existing importers keep working.
-export { noteNamesOccasion, noteVetoesOccasion, lineWearsTo, readsAsOffice, OFFICE_GATED_ROOMS };
+export { noteNamesOccasion, noteVetoesOccasion, readsAsOffice };
 import { buildFilterPredicate, matchesActiveOnly, activeIncludeTypes, FILTER_TYPES } from "./style-filters.js";
 import { familyKey } from "./rotation-tracker.js";
 import { effectiveColorFamily } from "../constants/color.js";
@@ -276,7 +276,6 @@ const PLAIN_COLOUR_RE = /\b(black|white|gr[ae]y|navy|blue|red|pink|purple|green|
  * @param {string}    params.freeTextRequest      - user's free-text input
  * @param {Object}    params.occasionSlots        - the OCCASION_SLOTS entry
  * @param {string}    params.weather              - selected weather
- * @param {function}  params.filterByWeather      - weather filter function from App
  * @param {Object}    params.itemSuggestionCounts - { itemId: lifetime count }
  * @param {string[]}  params.recentlySuggestedItems - item IDs in the recent-look window
  * @param {Object}    params.recencyRank          - { itemId: looksAgo } (0 = newest)
@@ -290,7 +289,6 @@ export function sampleClosetItems({
   freeTextRequest = "",
   occasionSlots,
   weather,
-  filterByWeather,
   itemSuggestionCounts = {},
   recentlySuggestedItems = [],
   recencyRank = {},             // { itemId: looksAgo } — LRU backfill ordering
@@ -478,15 +476,11 @@ export function sampleClosetItems({
   const includePreWeather = includeTypes.length > 0
     ? pool.filter(it => includeTypes.some(t => t.match(it)))
     : [];
-  if (filterByWeather && weather) {
-    pool = filterByWeather(pool, weather);
-  }
 
   // ── 3a. Hosiery weather gate + cool/cold boost flag ──
   // Tights/stockings are what make skirts and minis winter-viable, so in
   // Cool/Cold they must reliably reach the model; in Hot/Warm they never
-  // belong (explicit here, independent of the filterByWeather param being
-  // passed). Mild keeps them available for sheer-hosiery looks.
+  // belong. Mild keeps them available for sheer-hosiery looks.
   const wRaw = (weather || "").toLowerCase();
   const hotOrWarm = weatherMatches(wRaw, "Hot", "Warm");
   const coolOrCold = weatherMatches(wRaw, "Cool", "Cold");
@@ -744,8 +738,8 @@ export function sampleClosetItems({
   }
 
   // Recently-suggested repeats that survived into the pool anyway (floor
-  // backfill below). Surfaced to the caller so the prompt inventory can carry
-  // a soft "[JUST SHOWN]" steer on exactly these lines — the model otherwise
+  // backfill below). Surfaced to the caller so the request can name them as
+  // just shown, a soft steer — the model otherwise
   // has NO signal that a backfilled piece was on screen minutes ago (band
   // ordering is position-only and lifetime-based, and the prompt's combo
   // block explicitly allows individual-piece reuse).
@@ -977,7 +971,7 @@ export function sampleClosetItems({
   // occasionNoteIds = comfort-occasion pieces rescued by the user's own notes
   // (step 0) — surfaced so the validator can exempt them the same way.
   // recentRepeatIds = recently-suggested items the KEEP_FLOOR backfill kept in
-  // the pool anyway — formatInventory tags these lines so the model prefers a
+  // the pool anyway — the request names them so the model prefers a
   // fresher piece when one works (soft steer, never an exclusion).
   return { sampled, idMap, reverseMap, forceIncludeIds: [...forceIds], onlyRescueIds: [...onlyRescueIds], occasionNoteIds: [...occasionNoteIds], recentRepeatIds: [...repeatIds], restIds, leadIds };
 }
@@ -992,21 +986,10 @@ export function sampleClosetItems({
  * simply omit the token.
  * @param {Object[]} sampled - the sampled items
  * @param {function} getSleeveType - sleeve classification function from App
- * @param {Object}   [opts]
- * @param {string[]|Set} [opts.recentRepeatIds] - recently-suggested items the
- *   rotation floor kept in the pool (see sampleClosetItems). Their lines get
- *   a short "[JUST SHOWN…]" tag — a soft steer, self-explanatory so it needs
- *   no preamble support, and cheap (~8 tokens × at most a floor's worth of
- *   items per bucket). Never a ban: on a small pool the model may still use
- *   them, which is exactly the graceful degradation we want.
  * @returns {string}
  */
-export function formatInventory(sampled, getSleeveType, opts = {}) {
+export function formatInventory(sampled, getSleeveType) {
   const SLEEVE_SHORT = { long: "L", short: "S", sleeveless: "N", threeQuarter: "3Q", unknown: "?" };
-  const repeatIds = opts.recentRepeatIds instanceof Set
-    ? opts.recentRepeatIds
-    : new Set(opts.recentRepeatIds || []);
-
   const shortById = {};
   sampled.forEach((it, i) => { shortById[it.id] = `W${String(i + 1).padStart(3, "0")}`; });
 
@@ -1070,15 +1053,10 @@ export function formatInventory(sampled, getSleeveType, opts = {}) {
     // Curated formality (1-8) — compact ` f6` token on the category segment.
     const fo = formalityOf(it);
     const formalityTag = fo != null ? ` f${fo}` : "";
-    // Rotation floor survivor — steer the model to fresher options when they
-    // exist without banning the piece (small pools NEED these to stay usable).
-    const repeatTag = repeatIds.has(it.id)
-      ? " [JUST SHOWN in her last few looks — prefer a fresher alternative when one works]"
-      : "";
     const parts = [
       `${short} ${colorInfo}`,
       `${it.category}${it.subcategory ? `>${it.subcategory}` : ""}${formalityTag}`,
-      `${name}${knitTag}${sleeveTag}${setTag}${restTag}${repeatTag}`,
+      `${name}${knitTag}${sleeveTag}${setTag}${restTag}`,
     ];
     // Brand only if it's not already in the item name (common pattern).
     if (it.brand && !nameLower.includes(it.brand.toLowerCase())) parts.push(it.brand);

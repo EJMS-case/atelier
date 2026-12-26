@@ -180,6 +180,9 @@ export async function loadStandingPreferences() {
   const remote = await sb.getSettingJson(STYLE_NOTES_KEY).catch(() => null);
   if (Array.isArray(remote)) {
     const seen = await sb.getSettingJson(STYLE_NOTES_SEEN_KEY).catch(() => null);
+    // Which seeds she was offered could not be read: adding "new" ones now
+    // would bring back every seed she deleted.
+    if (sb.settingUnread(STYLE_NOTES_SEEN_KEY)) return cleanList(remote);
     const { list, added } = mergeNewSeeds(remote, STANDING_PREFERENCES, Array.isArray(seen) ? seen : []);
     if (added.length) {
       sb.saveSettingJson(STYLE_NOTES_KEY, list).catch(() => {});
@@ -191,25 +194,25 @@ export async function loadStandingPreferences() {
   const local = readLocal(LOCAL_NOTES_KEY);
   return cleanList(local || STANDING_PREFERENCES);
 }
-export async function saveStandingPreferences(list) {
+export async function saveStandingPreferences(list, opts) {
   const clean = cleanList(list);
   writeLocal(LOCAL_NOTES_KEY, clean);
   invalidateLearning();
   // Every seed counts as offered once she has edited the list, so a seed she
   // deletes stays deleted.
-  sb.saveSettingJson(STYLE_NOTES_SEEN_KEY, STANDING_PREFERENCES).catch(() => {});
-  return sb.saveSettingJson(STYLE_NOTES_KEY, clean);
+  sb.saveSettingJson(STYLE_NOTES_SEEN_KEY, STANDING_PREFERENCES, { replaces: true }).catch(() => {});
+  return sb.saveSettingJson(STYLE_NOTES_KEY, clean, opts);
 }
 export async function loadChatLessons() {
   const remote = await sb.getSettingJson(CHAT_LESSONS_KEY).catch(() => null);
   if (Array.isArray(remote)) { writeLocal(LOCAL_LESSONS_KEY, remote); return cleanList(remote); }
   return cleanList(readLocal(LOCAL_LESSONS_KEY) || []);
 }
-export async function saveChatLessons(list) {
+export async function saveChatLessons(list, opts) {
   const clean = cleanList(list).slice(-LESSONS_CAP);
   writeLocal(LOCAL_LESSONS_KEY, clean);
   invalidateLearning();
-  return sb.saveSettingJson(CHAT_LESSONS_KEY, clean);
+  return sb.saveSettingJson(CHAT_LESSONS_KEY, clean, opts);
 }
 
 // Newest last; near-duplicates (same text ignoring case/punctuation) collapse

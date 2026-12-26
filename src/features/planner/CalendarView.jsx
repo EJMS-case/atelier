@@ -18,7 +18,7 @@ import { NO_FILTERS, hasActiveFilters, planMatchesFilters, matchingDays, matchin
 import EditorialCollage from "../../components/EditorialCollage.jsx";
 import TrimmedImage from "../../components/TrimmedImage.jsx";
 import RouteFallback from "../../components/RouteFallback.jsx";
-import { sb } from "../../lib/supabase.js";
+import { sb, wearWriteCount } from "../../lib/supabase.js";
 import MustIncludePicker from "./MustIncludePicker.jsx";
 import { earlierThisWeekIds, withoutWeekRepeats } from "./weekRepeats.js";
 import { bringNextKey, starredFor, loadBringNext } from "./bringNext.js";
@@ -113,7 +113,7 @@ let lastAnchorTime = null;
 // question about every month. A write updates the store in place; focus
 // re-pulls the visible range, so cross-device edits still show up.
 let lastFilters = NO_FILTERS;
-let planStore = null; // { byIso, trips, monthsLoaded: Set<"YYYY-MM">, allAt }
+let planStore = null; // { byIso, trips, monthsLoaded: Set<"YYYY-MM">, allAt, writes }
 const PLAN_STORE_TTL_MS = 10 * 60 * 1000;
 const monthKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 
@@ -165,8 +165,10 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
   const [trips, setTrips] = useState(() => planStore?.trips || []);     // every loaded trip
   const monthsLoadedRef = useRef(planStore?.monthsLoaded || new Set());
   const allLoadedAtRef = useRef(planStore?.allAt || 0);
+  // Read before the effect below stamps the store with today's count.
+  const storeWritesRef = useRef(planStore?.writes);
   useEffect(() => {
-    planStore = { byIso: plans, trips, monthsLoaded: monthsLoadedRef.current, allAt: allLoadedAtRef.current };
+    planStore = { byIso: plans, trips, monthsLoaded: monthsLoadedRef.current, allAt: allLoadedAtRef.current, writes: wearWriteCount() };
   }, [plans, trips]);
   const [filters, setFilters] = useState(() => lastFilters);
   useEffect(() => { lastFilters = filters; }, [filters]);
@@ -364,6 +366,13 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
     const mounting = !mountedRef.current;
     mountedRef.current = true;
     if (mounting) {
+      // Something was written to the planner while it was closed (a look
+      // scheduled from Saved or the builder): every month is fetched again
+      // when she opens it, painted from the store until it lands.
+      if (storeWritesRef.current !== undefined && storeWritesRef.current !== wearWriteCount()) {
+        monthsLoadedRef.current = new Set();
+        allLoadedAtRef.current = 0;
+      }
       // A mount re-pulls the visible month even when the store has it — a
       // look scheduled from the builder lands through App, not through here —
       // quietly when the month is already painted.
@@ -421,7 +430,11 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
 
   // App's header Back closes an open trip (back to the calendar) instead of
   // leaving the planner; it reads whether one is open, and calls this.
-  const closeTrip = () => { setActiveTrip(null); refreshPlans(); };
+  const closeTrip = () => {
+    setActiveTrip(null);
+    monthsLoadedRef.current = new Set(); // the trip may have changed days in any month
+    refreshPlans();
+  };
   useEffect(() => { onTripOpenChange?.(!!activeTrip); }, [activeTrip, onTripOpenChange]);
   useEffect(() => () => onTripOpenChange?.(false), [onTripOpenChange]);
   if (closeTripRef) closeTripRef.current = closeTrip;
@@ -503,12 +516,12 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
     if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.5) setAnchor(a => addMonths(a, dx < 0 ? 1 : -1));
   };
 
-  // Resolve the freshest known plan row for a day. The store usually has it;
-  // a day in a month that has not landed yet falls back to a one-row fetch.
+  // The day's row as it is in the cloud. Always read, never the store: the
+  // whole row is about to be written, and a look added from Saved, the
+  // builder or another device since the month loaded would be erased. Throws
+  // when it can't be read, so nothing is written over an unknown day.
   async function existingPlanFor(iso) {
-    if (plans[iso]) return plans[iso];
-    const rows = await fetchPlansBetween(iso, iso).catch(() => []);
-    return (Array.isArray(rows) && rows[0]) || null;
+    return (await fetchPlansBetween(iso, iso))?.[0] || null;
   }
 
   async function handleAssignSaved(iso, log, overrides = {}) {
@@ -550,7 +563,7 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
       setPlans(p => ({ ...p, [iso]: { ...merged, id: saved[0]?.id ?? existing?.id } }));
       setSyncError("");
     } catch (e) {
-      setSyncError(`Couldn't save the ${iso} plan to the cloud — local only. Tap Refresh to retry, or try again.`);
+      setSyncError(`Couldn't save that look to ${iso}. Nothing on the day changed. Try again.`);
     }
     setActiveDay(null);
   }
@@ -565,7 +578,7 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
     // Not the garments she wears earlier this week (weekRepeats.js; the
     // grid's 42 cells always hold the whole week). Later days don't count.
     const pool = withoutWeekRepeats(available, earlierThisWeekIds(plans, iso));
-    const look = await generateTripDayLook(pool, occasion, wxBucket, null, apiKey, {});
+    const look = await generateTripDayLook(pool, occasion, wxBucket, null, apiKey, { wardrobe });
     if (!look) throw new Error("Couldn't generate a look — try again.");
     // Same reconcile-and-append as handleAssignSaved — never overwrite a
     // multi-outfit day with a fresh single-outfit row.
@@ -652,6 +665,11 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
           closets={closets}
           apiKey={apiKey}
           onBack={closeTrip}
+          onTripPatched={(id, patch) => {
+            const apply = (t) => (t?.id === id ? { ...t, ...patch } : t);
+            setTrips(prev => prev.map(apply));
+            setActiveTripRaw(apply);
+          }}
           onBuildDay={onBuildDay && ((...args) => { resumeTripOnMount = true; onBuildDay(...args); })}
           onRefreshActiveTrip={onRefreshActiveTrip}
           onItemsClosetChanged={onItemsClosetChanged}
@@ -845,7 +863,7 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
             // A heart on a worn look saves it as a look and hearts it
             // (wornHeart.js). The day's saved looks load with the sheet;
             // wait for them so a look that is already saved is reused.
-            const logs = outfitLogs ?? await sb.fetchOutfitLogs().catch(() => []);
+            const logs = outfitLogs?.length ? outfitLogs : await sb.fetchOutfitLogs();
             const p = plans[activeDay];
             const { log, created, hearted } = await toggleWornHeart({
               date: activeDay, outfit, idx, plan: p, layout: layoutFor(p), logs, isFav, toggleFav,
@@ -905,6 +923,7 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
             // each look a day gives up goes to Saved first (displaced.js).
             const dates = rangePlans.map(p => p.date).sort();
             let moved = 0;
+            const missed = new Set();
             if (dates.length) {
               try {
                 const [rows, logs] = await Promise.all([
@@ -912,20 +931,24 @@ export default function CalendarView({ available, wardrobe: wardrobeProp, closet
                   sb.fetchOutfitLogs(),
                 ]);
                 const nextByDate = Object.fromEntries(rangePlans.map(p => [p.date, p.outfits || []]));
-                const keep = displacedLogRows(Array.isArray(rows) ? rows : [], nextByDate, logs, { byTrip: true });
-                for (const log of keep) {
-                  try { await sb.saveOutfitLog(log); moved++; } catch { /* the trip still saves */ }
+                for (const { date, log } of displacedLogRows(rows, nextByDate, logs, { byTrip: true })) {
+                  // A day whose look could not be kept is not written over.
+                  try { await sb.saveOutfitLog(log); moved++; } catch { missed.add(date); }
                 }
-              } catch { /* a read blip must not block the trip; nothing was overwritten yet */ }
+              } catch { dates.forEach(d => missed.add(d)); }
             }
             for (const p of rangePlans) {
-              await savePlan(p).catch(() => {});
+              if (missed.has(p.date)) continue;
+              try { await savePlan(p); } catch { missed.add(p.date); }
             }
             setDayNotice(moved
               ? `${moved} look${moved === 1 ? "" : "s"} already planned on these days ${moved === 1 ? "was" : "were"} moved to Saved, so nothing was lost.`
               : "");
             setShowTrip(false);
             await refreshPlans();
+            if (missed.size) {
+              setDayNotice(`Your trip is saved, but ${missed.size === dates.length ? "its looks didn't" : `${missed.size} day${missed.size === 1 ? "" : "s"} (${[...missed].sort().map(d => d.slice(5)).join(", ")}) didn't`} reach the calendar, and what was planned there is unchanged. Open the trip and generate the empty days when you're back online.`);
+            }
             // Navigate directly into the trip detail view after creation
             if (savedTrip) setActiveTrip(savedTrip);
           }}
@@ -1470,18 +1493,20 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
   const invalidatePreview = () => { setDayLooks(null); setDayNotes(null); setTripStory(""); previewIdRef.current = null; };
 
   // Pick the effective weather bucket: explicit override > AI brief > seasonal
-  function effectiveWeather() {
+  // `b` is the climate brief: Preview passes the one it has just fetched,
+  // because this render's `brief` is still the empty one from before the tap.
+  function effectiveWeather(b = brief) {
     if (weather !== "auto") return weather;
-    if (brief?.tempHighF != null) return tempToBucket(brief.tempHighF);
+    if (b?.tempHighF != null) return tempToBucket(b.tempHighF);
     const month = new Date(start + "T12:00:00Z").getUTCMonth();
     return tempToBucket(SEASONAL_HIGHS[month]);
   }
-  function effectiveHigh() {
+  function effectiveHigh(b = brief) {
     // In Auto, trust the destination brief's real typical high (82–105° in
     // Arizona reads very differently from the generic 88° "Hot" stand-in).
     // A manual override maps to its representative bucket temperature.
-    if (weather === "auto" && brief?.tempHighF != null) return brief.tempHighF;
-    const w = effectiveWeather();
+    if (weather === "auto" && b?.tempHighF != null) return b.tempHighF;
+    const w = effectiveWeather(b);
     return WEATHER_HIGH[w] ?? 60;
   }
 
@@ -1504,16 +1529,16 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
   // a live forecast silently beat the override, which read as "the selector
   // doesn't work"). In Auto: real Open-Meteo forecast → AI-brief typical
   // high → seasonal fallback. Mirrors TripDetailView.
-  const perDayHigh = (iso) => {
+  const perDayHigh = (iso, b = brief) => {
     if (weather !== "auto") return WEATHER_HIGH[weather] ?? 60;
     if (perDayForecast?.[iso]?.high != null) return perDayForecast[iso].high;
-    return effectiveHigh();
+    return effectiveHigh(b);
   };
   const perDayLow = (iso) => perDayForecast?.[iso]?.low ?? null;
-  const perDayBucket = (iso) => {
+  const perDayBucket = (iso, b = brief) => {
     if (weather !== "auto") return weather;
-    const h = perDayHigh(iso);
-    return h != null ? bucketFromHigh(h) : effectiveWeather();
+    const h = perDayHigh(iso, b);
+    return h != null ? bucketFromHigh(h) : effectiveWeather(b);
   };
   // DISPLAY temperature: always the real forecast when we have one (even
   // under an override — the override changes what we pack, not the sky).
@@ -1570,15 +1595,13 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
     try {
       // Get the climate brief first (if we don't already have one) so the
       // generated outfits use destination-accurate weather, not NYC May.
-      if (!brief && destination.trim() && apiKey) {
-        await fetchBrief();
-      }
+      const tripBrief = brief || await fetchBrief();
       // The first and last day are Travel Days (owner, 2026-09-22). Between
       // them: Casual, and for a relaxed destination (her Arizona closet) a
       // few Dinner nights spread through the trip — more of them in December.
       const occasions = tripDayOccasions({ dayCount, startDate: start, relaxed: destRelaxed, activity });
       const dayIsos = Array.from({ length: dayCount }, (_, i) => addDaysIso(start, i));
-      const highs = dayIsos.map(iso => perDayHigh(iso));
+      const highs = dayIsos.map(iso => perDayHigh(iso, tripBrief));
       // Per-day activity defaults to the trip-level activity for every day.
       // The user can override individual days from the preview cards.
       const activities = Array.from({ length: dayCount }, () => activity);
@@ -1663,17 +1686,16 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
           label: shortDayLabel(iso),
           occasion: occasions[i],
           activity: activities[i],
-          weather: perDayBucket(iso),
+          weather: perDayBucket(iso, tripBrief),
           pool: dayItems[i],
           evening: eveningOcc[i],
           eveningPool: eveningItems[i],
           travel: occasions[i] === "Travel Day",
         }));
-        const tripBrief = brief;
         startRun(RUN_KEYS.tripStyle, async () => {
           const { styleTrip } = await import("./tripStylist.js");
           const styled = await styleTrip({
-            days, destination: destination.trim(), brief: tripBrief,
+            days, wardrobe: source, destination: destination.trim(), brief: tripBrief,
             prefer: preferItemIds, pins: mustIncludeIds.size ? mustIncludeIds : null, apiKey,
           });
           // Ids only: the run result persists per device, and the preview
@@ -1683,7 +1705,7 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
             story: styled.story,
             days: styled.days.map(d => ({ look: d.look?.map(it => it.id) || null, evening: d.evening?.map(it => it.id) || null, note: d.note })),
           };
-        });
+        }, { about: previewId });
       }
     } catch (e) {
       console.error("[Trip Preview] failed:", e);
@@ -1957,34 +1979,32 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
       // outfit ids are the same ones buildPlanPayload persists below, so the
       // links survive the round-trip. Best-effort — the trip and the pinned
       // days matter more than the checklist rows (wave 2 rebuilds them).
-      if (savedTrip?.id) {
-        try {
-          const outfitIdsByItem = new Map();
-          for (const day of dayLooks) {
-            for (const o of day) {
-              for (const it of (o.items || [])) {
-                if (destClosetId && closetOf(it) === destClosetId) continue; // lives there already
-                if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
-                outfitIdsByItem.get(it.id).add(o.id);
-              }
+      try {
+        const outfitIdsByItem = new Map();
+        for (const day of dayLooks) {
+          for (const o of day) {
+            for (const it of (o.items || [])) {
+              if (destClosetId && closetOf(it) === destClosetId) continue; // lives there already
+              if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
+              outfitIdsByItem.get(it.id).add(o.id);
             }
           }
-          // A pin the packer couldn't seat anywhere still belongs in the
-          // suitcase — row it with no outfit_ids rather than dropping it.
-          // Mirrors the same carve-out in packingSync's reconcile.
-          for (const it of pinnedItems) {
-            if (destClosetId && closetOf(it) === destClosetId) continue;
-            if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
-          }
-          const tripItemRows = [...outfitIdsByItem].map(([itemId, outfitIds]) => ({
-            trip_id: savedTrip.id,
-            item_id: itemId,
-            status: "suggested",
-            outfit_ids: [...outfitIds],
-          }));
-          await replaceTripItems(savedTrip.id, tripItemRows);
-        } catch { /* non-fatal — see note above */ }
-      }
+        }
+        // A pin the packer couldn't seat anywhere still belongs in the
+        // suitcase — row it with no outfit_ids rather than dropping it.
+        // Mirrors the same carve-out in packingSync's reconcile.
+        for (const it of pinnedItems) {
+          if (destClosetId && closetOf(it) === destClosetId) continue;
+          if (!outfitIdsByItem.has(it.id)) outfitIdsByItem.set(it.id, new Set());
+        }
+        const tripItemRows = [...outfitIdsByItem].map(([itemId, outfitIds]) => ({
+          trip_id: savedTrip.id,
+          item_id: itemId,
+          status: "suggested",
+          outfit_ids: [...outfitIds],
+        }));
+        await replaceTripItems(savedTrip.id, tripItemRows);
+      } catch { /* non-fatal — see note above */ }
 
       const plans = dayLooks.map((looks, i) => {
         const dayIso = addDaysIso(start, i);
@@ -2004,7 +2024,7 @@ function TripModal({ available, wardrobe: wardrobeProp, closets, activeCloset, a
           weather: perDayBucket(dayIso),
         });
       });
-      onAssign(plans, savedTrip);
+      await onAssign(plans, savedTrip);
     } finally {
       setSaving(false);
     }

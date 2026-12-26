@@ -1,9 +1,10 @@
 // ── IMAGE HELPERS ────────────────────────────────────────────────────────────
 // Canvas-based compression, data-URL conversion, alpha-bbox helpers. Use
-// `stripBackground` in lib/bgRemoval.js for background removal — it has the
-// Remove.bg + imgly fallback chain this file used to lack.
+// `stripBackground` in lib/bgRemoval.js for background removal: it runs the
+// plain-backdrop cutter below, then the model, and rejects a bad result.
 
 import { assessAlphaMatte } from "./alpha-matte.js";
+import { cutFlatBackdrop } from "./flat-backdrop.js";
 
 // Longest edge kept for a stored garment cutout. Every write path (bulk add,
 // the Settings trim/re-cut passes, the background drip) uses this ONE value —
@@ -186,6 +187,35 @@ export function assessCutout(dataUrl) {
       }
     };
     img.onerror = () => resolve(null);
+    img.src = dataUrl;
+  });
+}
+
+// Run the plain-backdrop cutter (flat-backdrop.js) over a data URL. Answers
+// { ok: true, image } or { ok: false, reason }; never throws.
+export function cutPlainBackdrop(dataUrl) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      try {
+        const w = canvas.width = img.naturalWidth, h = canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        const cut = cutFlatBackdrop(ctx.getImageData(0, 0, w, h).data, w, h);
+        if (!cut.ok) { resolve({ ok: false, reason: cut.reason }); return; }
+        const done = ctx.createImageData(w, h);
+        done.data.set(cut.data);
+        ctx.putImageData(done, 0, 0);
+        const out = canvas.toDataURL("image/png");
+        resolve(isEncodedImage(out) ? { ok: true, image: out } : { ok: false, reason: "canvas" });
+      } catch {
+        resolve({ ok: false, reason: "canvas" });
+      } finally {
+        releaseCanvas(canvas);
+      }
+    };
+    img.onerror = () => resolve({ ok: false, reason: "unreadable" });
     img.src = dataUrl;
   });
 }

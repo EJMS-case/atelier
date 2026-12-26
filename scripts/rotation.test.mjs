@@ -258,7 +258,7 @@ test("family-aware LRU backfill never resurrects a just-shown family via its twi
   const kept = sampled.filter(it => it.category === "Shoes").map(it => it.id).sort();
   assert.deepEqual(kept, ["b1", "c1", "d1", "e1"]);
   assert.deepEqual([...recentRepeatIds].sort(), ["b1", "c1", "d1", "e1"],
-    "floor survivors are surfaced for the [JUST SHOWN] inventory tag");
+    "floor survivors are surfaced so the request can name them as just shown");
 });
 
 // ── No-immediate-repeat + graceful degradation ────────────────────────────────
@@ -309,25 +309,6 @@ test("recentRepeatIds stays empty when fresh cover exists", () => {
     recencyRank: { top0: 0, shoe0: 0 },
   });
   assert.deepEqual(recentRepeatIds, []);
-});
-
-test("formatInventory tags floor-kept repeats and leaves fresh lines clean", () => {
-  const shoes = [
-    mkItem("s1", "Shoes", "Flats", "Shiena Flat"),
-    mkItem("s2", "Shoes", "Flats", "Shiena Flat"),
-  ];
-  const base = closet.filter(it => it.category !== "Shoes");
-  const { sampled, recentRepeatIds } = sample({
-    items: [...base, ...shoes],
-    recentlySuggestedItems: ["s1", "s2"],
-  });
-  const inventory = formatInventory(sampled, () => "unknown", { recentRepeatIds });
-  const lines = inventory.split("\n");
-  const shoeLines = lines.filter(l => l.includes("Shiena Flat"));
-  assert.equal(shoeLines.length, 2);
-  assert.ok(shoeLines.every(l => l.includes("[JUST SHOWN")), "repeat lines carry the steer tag");
-  const freshLine = lines.find(l => l.includes("Blouse 1"));
-  assert.ok(freshLine && !freshLine.includes("[JUST SHOWN"), "fresh lines are untagged");
 });
 
 test("a hearted piece is a within-band tiebreaker only — it never jumps a band", () => {

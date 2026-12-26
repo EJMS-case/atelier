@@ -13,6 +13,11 @@ import { sb } from "../../lib/supabase.js";
 import { generateBrandDiscovery } from "./discoveryAI.js";
 import { PALETTE } from "../../constants/palette.js";
 
+// The dismissals as they are now. She can dismiss a brand, or leave and come
+// back, while a scout runs; its result used to land with the list from when it
+// started, bringing those brands back.
+let latestDismissed = [];
+
 export default function BrandDiscoveryView({ items = [], apiKey, discovery, setDiscovery, onBack }) {
   // The scout is a web-search-backed call that can run a minute; it lives in
   // lib/backgroundRun.js so leaving this screen never loses it. The result
@@ -28,9 +33,17 @@ export default function BrandDiscoveryView({ items = [], apiKey, discovery, setD
     b => !dismissed.some(d => d.toLowerCase() === b.name.toLowerCase())
   );
 
-  const persist = (next) => {
+  if (discovery) latestDismissed = dismissed;
+  const persist = async (next) => {
+    latestDismissed = next.dismissed || [];
     setDiscovery?.(next);
-    sb.saveBrandDiscovery(next);
+    if (await sb.saveBrandDiscovery(next)) return;
+    // Refused or failed: read hers again, keep every brand she dismissed, and
+    // try once more. A scout is a paid minute.
+    const stored = await sb.getBrandDiscovery();
+    const both = { ...next, dismissed: [...new Set([...(stored?.dismissed || []), ...(next.dismissed || [])])] };
+    if (await sb.saveBrandDiscovery(both)) { latestDismissed = both.dismissed; setDiscovery?.(both); return; }
+    setLocalErr("This didn't save to the cloud, so it will be gone when the app reloads. Check your connection, then dismiss a brand or scout again to save it.");
   };
 
   const runScout = () => {
@@ -40,7 +53,7 @@ export default function BrandDiscoveryView({ items = [], apiKey, discovery, setD
       // Never re-scout a label she already found herself (Shopping → My brand finds).
       const finds = await loadBrandFinds().catch(() => []);
       const result = await generateBrandDiscovery({ items, apiKey, excludeBrands: [...dismissed, ...finds.map(f => f.name)] });
-      persist({ ...result, dismissed });
+      await persist({ ...result, dismissed: latestDismissed });
       return true; // the payload lives in user_settings, not the run store
     });
   };
