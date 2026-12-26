@@ -91,3 +91,19 @@ test("subscribers are notified on every state change", async () => {
   assert.ok(seen >= 2, `expected running + done notifications, saw ${seen}`);
   unsub();
 });
+
+test("a run about something else takes the key over, and the older answer is dropped", async () => {
+  _resetRunsForTest(); store.clear();
+  const release = {};
+  const task = (n) => () => new Promise(r => { release[n] = r; });
+  const a = startRun(RUN_KEYS.builderEvaluate, task("a"), { about: "look-a" });
+  const b = startRun(RUN_KEYS.builderEvaluate, task("b"), { about: "look-b" });
+  assert.notEqual(a, b);
+  assert.equal(startRun(RUN_KEYS.builderEvaluate, task("c"), { about: "look-b" }), b, "the same look joins");
+  release.a("score for A");
+  await a;
+  assert.equal(getRun(RUN_KEYS.builderEvaluate).status, "running", "A's answer never shows for B");
+  release.b("score for B");
+  await b;
+  assert.equal(getRun(RUN_KEYS.builderEvaluate).result, "score for B");
+});

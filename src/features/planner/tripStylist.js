@@ -196,10 +196,10 @@ export function acceptTripStyle(input, { looks, itemOf, dayCount, trendText = ""
  * Style the trip. Resolves to acceptTripStyle's shape; throws on an HTTP
  * error (the caller keeps the packer's draft).
  */
-export async function styleTrip({ days, fixed = [], destination = "", brief = null, prefer = null, pins = null, apiKey, signal } = {}) {
+export async function styleTrip({ days, wardrobe = [], fixed = [], destination = "", brief = null, prefer = null, pins = null, apiKey, signal } = {}) {
   if (!apiKey) throw new Error("API key required");
   const standardMod = await import("../stylist/standard.js");
-  const { blocks: personal } = await standardMod.personalGrounding({ available: days.flatMap(d => d.pool || []), wishes: false });
+  const { blocks: personal } = await standardMod.personalGrounding({ wardrobe, available: days.flatMap(d => d.pool || []), wishes: false });
   const { prompt, inventory, looks } = composeTripStylePrompt({
     days, fixed, destination, brief, prefer, pins, personal,
     standard: standardMod.STYLIST_STANDARD,
@@ -210,10 +210,13 @@ export async function styleTrip({ days, fixed = [], destination = "", brief = nu
   const { itemOf } = shortIds(inventory);
   // Medium effort, the evaluator's and the chat's: she asked for deliberate
   // reads, and this runs in the background while the packer's draft shows.
-  // Output is ~60 tokens a look; thinking rides max_tokens.
+  // Thinking rides max_tokens, and weighing a whole trip takes most of it: on
+  // 2026-12-24 a trip spent its 12,000 on thinking and returned no looks. The
+  // cap costs nothing unless it is used; the watchdog holds the wait.
   const request = (model) => invokeTool({
     apiKey, model,
-    maxTokens: Math.min(16000, 6000 + 200 * looks.length),
+    maxTokens: 28000,
+    totalMs: 300_000,
     thinking: { type: "adaptive" },
     outputConfig: { effort: "medium" },
     content: prompt,

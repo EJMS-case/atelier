@@ -25,7 +25,7 @@ them whole.
 npm install        # dependencies (the session-start hook does this for you on the web)
 npm run dev        # local dev server
 npm run build      # production build + service-worker cache stamp
-npm test           # full suite (58 suites, no network)
+npm test           # full suite (59 suites, no network)
 npm run test:taxonomy   # any single suite; see package.json for the list
 npm run smoke      # build, then a blank-screen check AND the signed-in render walk
 npm run test:render     # just the render walk (63 steps, headless, mocked REST)
@@ -152,6 +152,12 @@ Conventions worth knowing:
   The cutter must decline when unsure: a wrong cut replaces the only copy of
   her photo. Loosen a threshold there only after measuring it on her cutouts
   placed on plain backdrops. A failure logs to `ai_errors` as `bg_removal`.
+- **The closet list has one writer, and a failed read is never "empty"**
+  (2026-12-26 audit). Change the list with `commitItems(fn)` and save a piece
+  with `saveRow(id)` (`features/closet/useClosetItems.js`); never rebuild it
+  from a captured `items` after an `await`. An `sb` read that a save builds on
+  throws on failure; a `user_settings` list a screen saves whole goes through
+  `useSettingCopy` (`lib/settingCopy.js`) with a function of the current value.
 - **Navigation is fixed (owner, 2026-09-17): ATELIER = Home; the closet
   chip's NAME opens the closet grid and the ▼ beside it opens the switcher;
   every top-level Back lands on Home.** The nav is Style Me · Planner ·

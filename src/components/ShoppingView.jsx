@@ -3,10 +3,11 @@ import { s, si } from "../ui/styles.js";
 import { icons, Icon } from "../ui/icons.jsx";
 import { useRun, startRun, RUN_KEYS } from "../lib/backgroundRun.js";
 import { runShoppingAnalysis } from "../features/shopping/gapAnalysis.js";
-import { loadBrandFinds, saveBrandFinds } from "../features/shopping/brandFinds.js";
+import { useSettingCopy } from "../lib/settingCopy.js";
+import { loadBrandFinds, saveBrandFinds, BRAND_FINDS_KEY } from "../features/shopping/brandFinds.js";
 import { recordVerdict, loadVerdicts } from "../features/shopping/verdicts.js";
 import { gapKey } from "../features/shopping/verifyGaps.js";
-import { loadShoppingList, saveShoppingList, addEntry, entryFromGap } from "../features/shopping/shoppingList.js";
+import { SHOPPING_LIST_KEY, loadShoppingList, saveShoppingList, addEntry, entryFromGap } from "../features/shopping/shoppingList.js";
 import WishList from "../features/shopping/WishList.jsx";
 import { invalidateLearning } from "../features/stylist/learning.js";
 import { STYLING_CATEGORY_ORDER } from "../constants/taxonomy.js";
@@ -112,7 +113,7 @@ function BrandFindsCard({ finds, onChange }) {
   const add = () => {
     const v = name.trim();
     if (!v) return;
-    onChange([...finds, { name: v, categories: cats, url: url.trim(), note: note.trim() }]);
+    onChange(cur => [...cur, { name: v, categories: cats, url: url.trim(), note: note.trim() }]);
     setName(""); setUrl(""); setNote(""); setCats([]);
   };
   return (
@@ -134,7 +135,7 @@ function BrandFindsCard({ finds, onChange }) {
                 <span style={{ color: "var(--color-text-muted)" }}> · {f.categories.length ? f.categories.join(", ") : "any category"}</span>
                 {f.note && <div style={{ fontSize: 11, color: "var(--color-text-muted)" }}>{f.note}</div>}
               </div>
-              <button onClick={() => onChange(finds.filter((_, idx) => idx !== i))} aria-label={`Remove ${f.name}`}
+              <button onClick={() => onChange(cur => cur.filter(x => x.name !== f.name))} aria-label={`Remove ${f.name}`}
                 style={{ background: "none", border: "none", color: "var(--color-border-muted)", cursor: "pointer", fontSize: 13 }}>✕</button>
             </div>
           ))}
@@ -208,24 +209,21 @@ export default function ShoppingView({ items, wardrobe = [], logs = [], apiKey, 
   // (Complete a Look) offers what she can pick from right now.
   const owned = wardrobe.length ? wardrobe : items;
 
-  const [finds, setFinds] = useState([]);
+  const [finds, changeFinds, { problem: findsProblem }] = useSettingCopy({ key: BRAND_FINDS_KEY, load: loadBrandFinds, save: saveBrandFinds, initial: [], what: "brand finds" });
   const [verdicts, setVerdicts] = useState([]);
-  const [list, setList] = useState([]);
-  const [listLoaded, setListLoaded] = useState(false);
+  // The list loads before a wish Safari sent is offered (`listLoaded`), so its
+  // save never lands on an empty list.
+  const [list, changeList, { loaded: listLoaded, problem: listProblem }] = useSettingCopy({ key: SHOPPING_LIST_KEY, load: loadShoppingList, save: saveShoppingList, initial: [], what: "wish list" });
   useEffect(() => {
     let alive = true;
-    loadBrandFinds().then(l => { if (alive) setFinds(l); }).catch(() => {});
     loadVerdicts().then(l => { if (alive) setVerdicts(l); }).catch(() => {});
-    // The list loads before a wish Safari sent is offered, so its save never
-    // lands on an empty list and overwrites the real one.
-    loadShoppingList().then(l => { if (alive) setList(l); }).catch(() => {}).finally(() => { if (alive) setListLoaded(true); });
     return () => { alive = false; };
   }, []);
   // Every save teaches: the learning memo is cleared so the chat, Style Me
   // and the next run read the new entry, find or verdict on their next tap.
-  const updateFinds = (l) => { setFinds(l); saveBrandFinds(l).catch(() => {}); invalidateLearning(); };
-  const updateList = (l) => { setList(l); saveShoppingList(l).catch(() => {}); invalidateLearning(); };
-  const addToList = (fields) => updateList(addEntry(list, fields));
+  const updateFinds = (l) => { changeFinds(l); invalidateLearning(); };
+  const updateList = (l) => { changeList(l); invalidateLearning(); };
+  const addToList = (fields) => updateList(cur => addEntry(cur, fields));
   // "Add to list" keeps the idea on HER list (what every prompt reads); the
   // verdict itself is what the card remembers and what the next run rules out.
   const onVerdict = (gap, verdict) => {
@@ -315,7 +313,7 @@ export default function ShoppingView({ items, wardrobe = [], logs = [], apiKey, 
         </>
       )}
 
-      {err && <p style={s.err}>{err}</p>}
+      {(err || findsProblem || listProblem) && <p style={s.err}>{err || findsProblem || listProblem}</p>}
       <button style={{...s.btnPrimary, width:"100%", marginBottom: loading ? 6 : 20}} onClick={handleAnalyze} disabled={loading}>
         {loading ? <><span style={s.spinnerSmLight}/> Analyzing…</> : <><Icon path={icons.sparkle} size={15}/> {mode === "gap" ? (results ? "Ask Atelier for ideas again" : "Ask Atelier for ideas") : `Find Pieces (${selectedIds.length} selected)`}</>}
       </button>

@@ -1,11 +1,9 @@
-// ── F6 — WEAR TRACKING HELPERS ───────────────────────────────────────────────
-// Bump wear_count on items referenced by a new outfit_log row, and compute
-// cost-per-wear on demand. We do this app-side rather than via a DB trigger
-// so the same code path works from every save entry point.
+// ── THE WEAR RECORD ──────────────────────────────────────────────────────────
+// Pure readers over what she wore: the planner's days plus the worn logs.
+// Nothing here writes; a piece's wear count is derived (applyWearStats).
 
-import { SUPABASE_URL, sbHeaders } from "../../lib/supabase.js";
 import { outfitsOf, sigOf } from "../planner/outfits.js";
-import { nyToday } from "../../lib/time.js";
+import { nyToday, addDaysIso } from "../../lib/time.js";
 import { normalizeOccasion, getSubcatL2, COMFORT_CATEGORIES } from "../../constants/taxonomy.js";
 
 // ── Rooms ────────────────────────────────────────────────────────────────────
@@ -44,11 +42,6 @@ export function wearRoomsOf(rec) {
   }
   return [...out];
 }
-
-// Must be a function call, not a module-level object. A snapshot taken at
-// import time freezes the signed-out headers forever, and because the writes
-// below are fire-and-forget, every wear-count update would 401 in silence.
-const H = () => sbHeaders({ Prefer: "return=minimal" });
 
 /**
  * Derive TRUE wear stats from the actual wear record — calendar (planned_outfits)
@@ -158,7 +151,7 @@ export function wornLooks(plans = [], logs = []) {
  * Style Me's anti-repeat: the sampler keeps these out of the inventory.
  */
 export function recentlyWornIds(record = [], { days = 3, now = new Date() } = {}) {
-  const cutoff = new Date(now.getTime() - days * 86400000).toISOString().slice(0, 10);
+  const cutoff = addDaysIso(nyToday(now), -days);
   const ids = new Set();
   for (const look of record || []) {
     if ((look?.date_worn || "") >= cutoff) (look.garment_ids || []).forEach(id => ids.add(id));

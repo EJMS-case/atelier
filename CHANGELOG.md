@@ -2,6 +2,65 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Code audit, part 1: saves that lost data, and looks that broke — 2026-12-26
+
+### Why
+
+Owner: *"Run an audit of the code and clean it up please."* This part is the bugs. The clean-up (dead code, stale comments, dependencies) follows in its own PR.
+
+### Fixed: saves
+
+- **The closet list has one writer** (`features/closet/useClosetItems.js`). Each save used to put back the list it had captured before it waited: a batch of ten background removals kept only the last on screen, and an edit made during a batch was overwritten. Saves now run one at a time per piece and send the piece as it is at that moment.
+- **A failed read is no longer "nothing there".** Planner, trip, saved-look and photo reads throw. A failed read of a day used to let the next save replace that whole day.
+- **A list a screen saves whole** (★ to bring next time, wish list, brand finds, your preferences, chat lessons) goes through `lib/settingCopy.js`: changes made after a failed read are replayed on the stored list instead of replacing it. A save that fails says so.
+- **Trip days**: one save at a time per day, the day re-read before Atelier styles it; the saved arrangement and linked look go only when the first look's pieces change.
+- **♥ then Save on one Style Me card is one saved look**, also after a failed try.
+- **A replaced photo drops its old thumbnail wherever it uploads**, Force Sync included.
+- **The planner refetches after something was written to it while it was closed.**
+
+### Fixed: looks
+
+- **Style Me never ships a look with no shoes** because the bootie swap found nothing or a retry came back broken. The swap reaches past the room's shoes before giving up.
+- **Trip styling has room to answer**: 28,000 tokens and 5 minutes. Live: the 2026-12-24 run spent all of its ~11,900 tokens thinking and returned no looks.
+- **An empty answer is retried**, and a retry names your requested pieces by the ids the stylist can see.
+- **The prompt stopped contradicting itself** on short sleeves in the cold, on "one of the 3 looks" when one is asked for, and on whether the trend brief was researched.
+- **On a trip, Style Me and Home read the weather where you are.** They read the home closet's.
+- **A run about a different look takes over** in Evaluate; the old answer can't appear on the new look.
+- The 3-day anti-repeat counts New York days.
+
+### Readers checked
+
+- `items` / `setItems`: every writer in `App.jsx` goes through `commitItems` / `saveRow`; no other file writes the list.
+- `fetchPlansBetween`, `fetchAllPlans`, `fetchTripsBetween`, `fetchOutfitLogs`, `listStorageImages`, `deletePlan` (now throw): App, CalendarView, TripDetailView, LooksView, OutfitHistory, StyleProfileView, SettingsView, `learning.js`, `displaced.js`. Each keeps what it had, says so, or passes the error up.
+- `getSettingJson` / `saveSettingJson`: brand finds, wish list, ★ map, verdicts, gaps, standing preferences, lessons, trend brief, share link, Brand Atlas, rotation.
+- `refreshWearData` can resolve `null`: its two readers in App handle it.
+- `planRowOver`, `displacedLogRows`: the builder save, the day sheet, new trips.
+- `personalGrounding({ wardrobe })`: chat, Evaluate, trips, discovery.
+- `startRun({ about })`: Evaluate and the trip preview; other runs pass none and behave as before.
+
+### Nothing undone
+
+- 12-08 anti-repeat and cached inventory: intact; per-request words still ride `dynamicBody`, and `rotation.test` holds byte-identity.
+- 11-22 "no booties with skirts": still held by the swap. It now has more shoes to choose from, never fewer.
+- 11-12 a look owns its occasions, 10-04 planner loads what the grid shows: intact (the walk's REST-log check passes).
+- 12-26 background removal: intact; its failure alert is unchanged.
+- Live rows: 608 pieces, 178 planned days, 225 saved looks, 1 active trip, 11 photos left to re-crop. Nothing was written to her data.
+
+### Review
+
+A fresh reviewer read the diff and found nine problems; all nine are fixed here. The worst two were in this diff: restyling a trip would have emptied packed rows from the suitcase, and one failed read at launch would have hidden every heart.
+
+### Tested
+
+- New suite `test:saves`; cases added to the watchdog, hem-shoes, background-run, wear-stats and trip-pool suites. The walk opens every screen with mocked data. Not tested on an iPhone or with live Anthropic calls.
+
+### Downstream
+
+- **Efficiency:** one extra read of a day before Atelier styles it. A trip run may use more tokens than before; it used to use them and return nothing.
+- **Effectiveness:** shoes, arms and requested pieces hold in Style Me; the trip pass finishes.
+- **Speed:** no added wait on a tap. A trip run may take up to 5 minutes, in the background.
+- **Education:** hearts, edits and lessons survive a bad connection, so what Atelier learns from is complete. Editing a worn look updates that day's record.
+
 ## [Unreleased] — Background removal without Remove.bg — 2026-12-26
 
 ### Why

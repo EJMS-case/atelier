@@ -186,11 +186,11 @@ export function canvasChange(previousIds, assembledItems = [], available = []) {
  * @param {Function} params.onDelta        - (textSoFar) => void, called as tokens arrive
  * @returns {Promise<string>}              - final assistant reply text
  */
-export async function sendBuilderMessage({ messages, assembledItems, available, emptySlots, occasions = [], weathers = [], origin = null, previousIds = null, apiKey, onDelta }) {
+export async function sendBuilderMessage({ messages, assembledItems, wardrobe = [], available, emptySlots, occasions = [], weathers = [], origin = null, previousIds = null, apiKey, onDelta }) {
   if (!apiKey) throw new Error("API key required.");
   if (!assembledItems?.length) throw new Error("Assemble at least one item first.");
 
-  const { blocks: personal, pairs, inspirations } = await personalGrounding({ available });
+  const { blocks: personal, pairs, inspirations } = await personalGrounding({ wardrobe, available });
   const system = composeSystemBlock({ personal, available });
   const stateBlock = currentLookBlock({ assembledItems, emptySlots, occasions, weathers, available, colorPairs: pairs, inspirations, origin, previousIds });
 

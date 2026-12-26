@@ -126,7 +126,7 @@ export async function evaluateLook(items, apiKey, opts = {}) {
   if (!items?.length) throw new Error("No items to evaluate");
 
   const available = opts.available || [];
-  const { blocks: personal, pairs, inspirations } = await personalGrounding({ available });
+  const { blocks: personal, pairs, inspirations } = await personalGrounding({ wardrobe: opts.wardrobe, available });
   const { system, user } = composeEvalMessages({
     items,
     occasions: opts.occasions,

@@ -228,6 +228,7 @@ section("planRowOver: the one change-a-day reconcile");
   const existing = {
     source: "trip", notes: "Vegas", weather: "Mild", activity: "Vegas", day_label: "Show night",
     layout_data: [{ id: "a", x: 1, y: 1, w: 10, h: 10 }], outfit_log_id: "log-1",
+    outfits: [{ id: "o1", occasion: "Dinner", items: ["b", "a"] }],
   };
   const outfits = [{ id: "o1", label: "", occasion: "Dinner", items: ["a", "b"] }];
   const carried = planRowOver(existing, { date: "2026-11-14", outfits, source: "saved", weather: "Hot" });
@@ -247,6 +248,11 @@ section("planRowOver: the one change-a-day reconcile");
   const cleared = planRowOver(existing, { date: "2026-11-14", outfits, source: "planner", layoutData: null, outfitLogId: null });
   assert((cleared.layout_data) === (null), "an explicit null clears the layout");
   assert((cleared.outfit_log_id) === (null), "planRowOver: cleared.outfit_log_id");
+
+  const swapped = planRowOver(existing, { date: "2026-11-14", outfits: [{ id: "o2", items: ["c", "d"] }, ...outfits], source: "planner" });
+  assert(swapped.layout_data === null && swapped.outfit_log_id === null, "a new first look drops the old one's arrangement and link");
+  const added = planRowOver(existing, { date: "2026-11-14", outfits: [...outfits, { id: "o2", items: ["c", "d"] }], source: "planner" });
+  assert(added.layout_data?.length === 1 && added.outfit_log_id === "log-1", "a second look leaves the first one's arrangement alone");
 
   const bare = planRowOver({ source: "worn" }, { date: "2026-11-14", outfits, source: "worn" });
   assert(!("layout_data" in bare) && !("outfit_log_id" in bare), "nothing to carry, nothing written: the column keeps its value");
@@ -270,8 +276,8 @@ section("a new look on a planned day adds; a trip moves what it displaces to Sav
   assert(displacedLooks({ ...work, source: "trip" }, tripDay, { byTrip: true }).length === 0, "a re-saved trip replaces its own looks");
   assert(displacedLooks(work, [{ items: ["s", "p", "t"] }], { byTrip: true }).length === 0, "a look the new day keeps is not displaced");
   const rows = displacedLogRows([work], { "2026-11-14": tripDay }, [], { byTrip: true });
-  assert(rows.length === 1 && rows[0].notes === "Planned for 2026-11-14" && rows[0].occasion === "Work", "the displaced look becomes a saved look that says where it came from");
-  assert(JSON.stringify(rows[0].layout_data) === JSON.stringify(work.layout_data), "the first look keeps its arrangement");
+  assert(rows.length === 1 && rows[0].date === "2026-11-14" && rows[0].log.notes === "Planned for 2026-11-14" && rows[0].log.occasion === "Work", "the displaced look becomes a saved look that says where it came from");
+  assert(JSON.stringify(rows[0].log.layout_data) === JSON.stringify(work.layout_data), "the first look keeps its arrangement");
   assert(displacedLogRows([work], { "2026-11-14": tripDay }, [{ garment_ids: ["p", "t", "s"] }], { byTrip: true }).length === 0, "a look already in Saved is not saved twice");
   const twice = displacedLogRows([work, { ...work, date: "2026-11-15" }], {}, [], { byTrip: true });
   assert(twice.length === 1, "the same look on two days is saved once");

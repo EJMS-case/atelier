@@ -30,7 +30,9 @@ export function displacedLooks(row, nextOutfits = [], { byTrip = false } = {}) {
 /**
  * The saved-look rows to write for what `rows` give up. Pure: `savedLogs` is
  * what Saved already holds, so a look already there is not saved twice (and
- * the same look on two days is saved once).
+ * the same look on two days is saved once). Each comes with the `date` it
+ * leaves, so a look that could not be kept leaves its day alone.
+ * @returns {Array<{ date: string, log: Object }>}
  */
 export function displacedLogRows(rows, nextByDate, savedLogs = [], { byTrip = false } = {}) {
   const have = new Set((savedLogs || []).map(l => sigOf(l.garment_ids || [])));
@@ -40,7 +42,7 @@ export function displacedLogRows(rows, nextByDate, savedLogs = [], { byTrip = fa
       const sig = sigOf(look.items);
       if (have.has(sig)) continue;
       have.add(sig);
-      out.push({
+      out.push({ date: row.date, log: {
         garment_ids: look.items,
         occasion: look.occasion,
         weather: row.weather || null,
@@ -48,7 +50,7 @@ export function displacedLogRows(rows, nextByDate, savedLogs = [], { byTrip = fa
         // The row's arrangement describes its first look only.
         layout_data: look.primary && Array.isArray(row.layout_data) ? row.layout_data : null,
         source: "planner",
-      });
+      } });
     }
   }
   return out;

@@ -82,22 +82,30 @@ function subscribe(key, fn) {
  * Start (or join) a run. `task` receives `{ onPartial }` for streamed text and
  * returns the result. Errors land in state.error; nothing throws to the caller
  * except through the returned promise, which resolves to the final state.
+ *
+ * `about` names what the run is about (a look, a trip preview). A second start
+ * about the same thing joins the run in flight; about something else it takes
+ * the key over, and the older run's answer is dropped when it lands. Without
+ * it the second start was ignored, and look B showed look A's score.
  */
-export function startRun(key, task) {
-  if (inflight.has(key)) return inflight.get(key);
+export function startRun(key, task, { about = null } = {}) {
+  const live = inflight.get(key);
+  if (live && live.about === about) return live.promise;
+  const mine = { about, promise: null };
+  const set = (patch) => (inflight.get(key) === mine ? setRun(key, patch) : getRun(key));
+  inflight.set(key, mine);
   setRun(key, { status: "running", error: "", partial: "", startedAt: Date.now(), finishedAt: null });
-  const p = (async () => {
+  mine.promise = (async () => {
     try {
-      const result = await task({ onPartial: (text) => setRun(key, { partial: text }) });
-      return setRun(key, { status: "done", result, partial: "", finishedAt: Date.now() });
+      const result = await task({ onPartial: (text) => set({ partial: text }) });
+      return set({ status: "done", result, partial: "", finishedAt: Date.now() });
     } catch (e) {
-      return setRun(key, { status: "error", error: e?.message || String(e), finishedAt: Date.now() });
+      return set({ status: "error", error: e?.message || String(e), finishedAt: Date.now() });
     } finally {
-      inflight.delete(key);
+      if (inflight.get(key) === mine) inflight.delete(key);
     }
   })();
-  inflight.set(key, p);
-  return p;
+  return mine.promise;
 }
 
 export function clearRun(key) {

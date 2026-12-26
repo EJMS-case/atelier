@@ -73,6 +73,9 @@ export default function SettingsView({ apiKey, onSave, onBack, items = [], onUpd
       setOrphanMeta(initialMeta);
     } catch(e) {
       console.error("Scan failed:", e);
+      setScanRunning(false);
+      alert("Couldn't read your photos from the cloud. Check your connection and scan again.");
+      return;
     }
     setScanRunning(false); setScanDone(true);
   };

@@ -249,6 +249,12 @@ export function planRowOver(existing, { date, outfits, source, notes = null, wea
     day_label: existing?.day_label ?? null,
     weathers,
   });
+  // The arrangement and the link describe the day's FIRST look: a new first
+  // look drops both unless the caller names them.
+  if (existing && sigOf(outfitsOf(existing)[0]?.items) !== sigOf(outfits?.[0]?.items)) {
+    if (layoutData === undefined && existing.layout_data != null) layoutData = null;
+    if (outfitLogId === undefined && existing.outfit_log_id != null) outfitLogId = null;
+  }
   const layout = layoutData !== undefined ? layoutData : existing?.layout_data;
   const logId = outfitLogId !== undefined ? outfitLogId : existing?.outfit_log_id;
   if (layout !== undefined && (layout !== null || layoutData !== undefined)) merged.layout_data = layout;

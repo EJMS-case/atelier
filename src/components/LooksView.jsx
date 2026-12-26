@@ -176,6 +176,7 @@ export default function LooksView({ wardrobe, available, setsMeta, searchQ, onDe
     return (
       <Suspense fallback={<RouteFallback/>}>
         <SilhouetteBuilder
+          wardrobe={wardrobe}
           builderPool={builderPool}
           setsMeta={setsMeta}
           apiKey={apiKey}

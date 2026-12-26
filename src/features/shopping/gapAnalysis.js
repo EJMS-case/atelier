@@ -67,7 +67,7 @@ export async function runShoppingAnalysis({ wardrobe = [], available = [], apiKe
     sb.saveSettingJson(LAST_GAPS_KEY, {
       at: new Date().toISOString(),
       gaps: kept.slice(0, 8).map(g => ({ category: g.category, suggestion: g.suggestion, priority: g.priority })),
-    }).catch(() => {});
+    }, { replaces: true }).catch(() => {});
     invalidateLearning();
   }
   return { ...data, [listKey]: kept, dropped };

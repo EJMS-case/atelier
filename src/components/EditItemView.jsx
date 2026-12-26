@@ -6,7 +6,7 @@ import { DEFAULT_CLOSET_ID, SEED_CLOSETS } from "../features/closet/closets.js";
 import { costPerWear } from "../features/wear/wearApi.js";
 import { readKnitWeight, KNIT_WEIGHTS, CURATED_NOTES_MAX, notesBeyondLine, formalityFiled, formalityFromLine, FORMALITY_SCALE } from "../utils/item-helpers.js";
 import { stripBackground } from "../lib/bgRemoval.js";
-import { imageToBase64, trimTransparentBorders, compressImage, PHOTO_MAX_DIM } from "../utils/images.js";
+import { imageToBase64, detectTransparency, trimTransparentBorders, compressImage, PHOTO_MAX_DIM } from "../utils/images.js";
 import ItemWearHistory from "./ItemWearHistory.jsx";
 
 export default function EditItemView({ item, wardrobe, closets, onSave, onDelete, onBack, setsMeta: setsMetaProp, onStyleAround, onSaveSetMeta, logs, plans, wearStats = null, onOpenDay, onOpenLook }) {
@@ -82,15 +82,22 @@ export default function EditItemView({ item, wardrobe, closets, onSave, onDelete
     const file = e.target.files[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = ev => {
-      setPreview(ev.target.result);
+    reader.onload = async ev => {
+      // Stored at PHOTO_MAX_DIM like every other write path. A PNG cutout
+      // stays a PNG: a JPEG would paint its clear background black.
+      let photo = ev.target.result;
+      try {
+        const cut = photo.startsWith("data:image/png") && await detectTransparency(photo) === true;
+        photo = await compressImage(photo, PHOTO_MAX_DIM, 0.9, cut);
+      } catch { /* the original is still a photo */ }
+      setPreview(photo);
       // Reset the cleanliness flags with WRITABLE values. `undefined` here was
       // a silent trap: JSON serialization drops undefined keys, so the upsert
       // kept the OLD photo's has_bg/is_trimmed — and is_recut wasn't reset at
       // all. A padded replacement photo inherited "already cropped" flags and
       // the recut drip skipped it forever. null (unknown → Settings backfill
       // re-detects) and false (drip re-trims next session) actually persist.
-      setForm(f=>({...f,image:ev.target.result, has_bg: null, is_trimmed: false, is_recut: false}));
+      setForm(f=>({...f,image:photo, has_bg: null, is_trimmed: false, is_recut: false}));
       setBgState("idle"); setBgError("");
     };
     reader.readAsDataURL(file);

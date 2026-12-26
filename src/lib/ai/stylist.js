@@ -264,7 +264,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
 
   // Her in-place editor corrections → SWAP LESSONS lines. Pure text (no
   // W-IDs); repeats collapse with a ×N count. See features/stylist/lookEdits.js.
-  const swapLessons = summarizeLookEdits(lookEdits, items);
+  const swapLessons = summarizeLookEdits(lookEdits, wardrobe || items);
 
   // Roadmap A4 — per-occasion hero pieces ("what she RETURNS to"), distilled
   // from raw outfit_logs rows + loved look_feedback rows already fetched by
@@ -272,7 +272,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
   // text-only lines, [] on thin data → the prompt block simply doesn't render.
   // The worn record is the calendar plus the logs (wornRecord, from App); the
   // logs alone stop in August (2026-12-08 sweep).
-  const occasionMemory = summarizeOccasionMemory({ logs: wornRecord || outfitLogs, lovedLooks: lovedFeedback, items });
+  const occasionMemory = summarizeOccasionMemory({ logs: wornRecord || outfitLogs, lovedLooks: lovedFeedback, items: wardrobe || items });
 
   // Roadmap A5 — her About Me (Settings) → compact silhouette/proportion
   // guidance for the HER BODY & FIT block. Pure/sync like summarizeLookEdits;
@@ -383,6 +383,7 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
       weather,
       contactSheets,
       forceIncludeIds,
+      lookCount,
       // Note-rescued pieces (she tagged them fit for this comfort occasion)
       // ride the same exemption as "Only" rescues: the sampler let them past
       // the category ban, so the occasion check must not fail them back out.
@@ -556,6 +557,7 @@ async function invokeShoppingTool(opts, key) {
       if (Array.isArray(result?.[key]) && result[key].length > 0) return result;
       lastErr = new Error("the analysis came back empty");
     } catch (e) {
+      if (e?.status === 401) throw e; // a wrong key is wrong twice
       lastErr = e;
     }
   }
@@ -611,7 +613,7 @@ ${grounding ? `
 EVERYTHING THE APP KNOWS ABOUT HER (her fingerprint, how she wears things, what she loves and builds, what she's drawn to, her shopping list, the last analysis — extend THIS direction):
 ${grounding}
 ` : ""}
-Return ONLY the gaps that are real — zero to six. A closet this considered may have two; say so rather than padding. Weigh, in order:
+Return ONLY the gaps that are real — one to six. A closet this considered may have two; say so rather than padding. Weigh, in order:
 1. A CORE-PALETTE COLOR MISSING FROM AN ANCHOR CATEGORY is the sharpest kind of gap — if she lives in navy and burgundy but owns no navy bag, a navy bag beats any generic "essential". Read the COLOR × CATEGORY COVERAGE lines and act on them. A colour the coverage line shows she OWNS in a category is not a gap in that category — one navy bag means she has a navy bag.
 2. IN-FASHION PAIRINGS ONE PURCHASE AWAY — one right piece that activates a pairing against many pieces she already owns is maximum leverage per dollar.
 3. The rooms she actually dresses for (above, when listed) and the season ahead (next 3 months from today's date), with the season's brief when present.

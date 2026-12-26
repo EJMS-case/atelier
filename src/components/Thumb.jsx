@@ -48,7 +48,7 @@ function pump() {
 }
 // Forget an item's thumb on THIS device — called when its image is replaced.
 // The old invalidation relied solely on a fire-and-forget server DELETE
-// (App.updateItem → sb.removeThumb); if that request failed, the fresh ?v=
+// (dropThumb → sb.removeThumb); if that request failed, the fresh ?v=
 // cache-buster fetched the STALE server object with a 200, onError never
 // fired, and the grid showed the old garment forever. Clearing the local
 // memory forces this device to rebuild (and re-upload) the thumb from the
@@ -59,6 +59,12 @@ export function forgetThumb(id) {
   serverAt?.delete(id);
   attempted.delete(id);
   persist();
+}
+
+/** A piece's photo was replaced: its thumb goes, on the server and here. */
+export async function dropThumb(id) {
+  await sb.removeThumb(id).catch(() => {});
+  forgetThumb(id);
 }
 
 // The small picture for a piece, if THIS device knows the server holds one;
@@ -118,7 +124,7 @@ export function ensureThumb(item) {
       known.add(id);
       persist();
       // The contact-sheet cache keys its 90px copy by this item's thumb URL.
-      // If the server DELETE in App.updateItem failed (see forgetThumb), a
+      // If the server DELETE in dropThumb failed (see forgetThumb), a
       // Style Me tap between the photo swap and this upload cached the OLD
       // garment under the NEW ?v= key; drop it so the next tap rebuilds
       // from the thumb that now matches the photo.

@@ -122,9 +122,9 @@ export function bootieUnderHem(items) {
 /**
  * The look with every bootie under a hem swapped for the best shoe in `pool`.
  * Returns the SAME array when nothing changed. When the pool holds no shoe
- * for a hem at all, the bootie is dropped rather than shown: a look with no
- * shoe is completed by the shoe salvage downstream, a bootie under a skirt is
- * what she asked never to see.
+ * for a hem at all, the bootie is dropped and the caller decides what a look
+ * with no shoe means: Style Me reaches for a wider pool first
+ * (completeHemShoes), the trip pass falls back to the packer's draft.
  *
  * @param {Object[]} items  - the look's pieces (objects)
  * @param {Object[]} pool   - the pieces this look may draw on

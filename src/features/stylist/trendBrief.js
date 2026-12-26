@@ -161,7 +161,7 @@ Use web search to verify against at least two current, credible fashion sources 
     throw new Error("The trend brief came back empty — try again.");
   }
   const brief = { text: parsed.text, sources: parsed.sources, season, generated_at: now.toISOString(), web: briefWasResearched({ usedWeb, searched, sources: parsed.sources }) };
-  await sb.saveSettingJson(TREND_BRIEF_KEY, brief);
+  await sb.saveSettingJson(TREND_BRIEF_KEY, brief, { replaces: true });
   return brief;
 }
 
