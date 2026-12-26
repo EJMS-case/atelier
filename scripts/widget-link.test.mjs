@@ -15,6 +15,15 @@ test("#day= names a real calendar day, or nothing", () => {
   }
 });
 
+test("0042 adds the day's plan and weather, behind the same code", () => {
+  const sql = readFileSync("supabase/migrations/0042_widget_weather_and_plans.sql", "utf8").replace(/--.*$/gm, "");
+  assert.match(sql, /exists \(select 1 from ok\)/);
+  assert.match(sql, /length\(coalesce\(feed_token, ''\)\) >= 24/);
+  assert.match(sql, /'c', c, 'w', w/);
+  assert.doesNotMatch(sql, /create policy|grant select|using \(true\)/i);
+  assert.doesNotMatch(sql, /\b(price_paid|brand|stylist_line|activity)\b/i);
+});
+
 test("the feed is gated by its code and opens no table", () => {
   const sql = readFileSync("supabase/migrations/0041_widget_outfits.sql", "utf8").replace(/--.*$/gm, "");
   assert.match(sql, /exists \(select 1 from ok\)/);

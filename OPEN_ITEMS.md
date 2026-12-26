@@ -67,7 +67,7 @@ When an item closes, delete it here and record it in CHANGELOG. When something n
 - A saved look reopened from Saved carries no Style Me card. Storing it would need a migration (#273).
 - A day's saved arrangement round-trips for its first look only.
 - The look-back has no week window. Judged too few looks to rank (#257).
-- The backup tables stay, by your choice (10-10). The next migration number is **0042** (0041, the widget feed, is applied live).
+- The backup tables stay, by your choice (10-10). The next migration number is **0043** (0041 and 0042, the widget feed, are applied live).
 - `gn_games` / `gn_players` belong to another app on the same project and are left alone.
 
 ## 5. Closed since the last handoff, so don't reopen

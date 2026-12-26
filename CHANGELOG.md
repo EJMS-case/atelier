@@ -2,6 +2,25 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — The widget shows the weather and what she typed — 2026-12-25
+
+### Why
+
+Owner: *"Can you include the weather selected and anything I put in the occasion?"*
+
+### Changed
+
+- **Migration 0042 (applied live 2026-12-25)** replaces `widget_outfits` in place. Each look also carries `w` (the weathers she picked, plural first) and `c` (the day's `notes`: the builder's "What you're doing" line). Code check, 14-day window and grants are unchanged. 0041 kept notes out on purpose; she asked for them, so the feed address now shows those lines too.
+
+### Readers checked
+
+- `widget_outfits` → the `widget-feed` edge function (passes the reply through, no change) → the "Atelier Today" widget. No other readers.
+- `planned_outfits.notes` / `weather` / `weathers`: read only, as `tagsFor` reads them.
+
+### Nothing undone
+
+- 0026–0031, 0038, 0041: no policy or table grant is added; a wrong code still gets null (checked live). Live feed: 11 looks, 9 with a typed plan.
+
 ## [Unreleased] — The iPhone widget reads the planner, and opens on the day — 2026-12-24
 
 ### Why
