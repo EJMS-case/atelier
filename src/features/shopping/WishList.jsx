@@ -36,7 +36,7 @@ function WishCard({ e, list, onChange, wardrobe, apiKey, onAddToCloset }) {
   // A finished run lands on the entry, so it is kept (and paid for) once.
   useEffect(() => {
     if (run.status === "done" && run.result && run.result.at && run.result.at !== e.read?.at) {
-      onChange(updateEntry(list, e.id, { read: run.result }));
+      onChange(cur => updateEntry(cur, e.id, { read: run.result }));
       setReadOpen(true);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -60,7 +60,7 @@ function WishCard({ e, list, onChange, wardrobe, apiKey, onAddToCloset }) {
       <div style={{ padding: "8px 10px 10px", display: "flex", flexDirection: "column", gap: 3, flex: 1 }}>
         <div style={{ display: "flex", gap: 6, alignItems: "flex-start" }}>
           <div style={{ flex: 1, minWidth: 0, fontSize: 12.5, color: "var(--color-text)", lineHeight: 1.35, fontWeight: 500 }}>{e.text}</div>
-          <button onClick={() => onChange(updateEntry(list, e.id, { mustHave: !e.mustHave }))}
+          <button onClick={() => onChange(cur => updateEntry(cur, e.id, { mustHave: !e.mustHave }))}
             aria-pressed={e.mustHave} aria-label={e.mustHave ? `Must-have: ${e.text}` : `Mark must-have: ${e.text}`}
             style={{ background: "none", border: "none", padding: 0, fontSize: 16, lineHeight: 1, cursor: "pointer", color: e.mustHave ? "#B8860B" : "var(--color-border-muted)" }}>
             {e.mustHave ? "★" : "☆"}
@@ -73,8 +73,8 @@ function WishCard({ e, list, onChange, wardrobe, apiKey, onAddToCloset }) {
         )}
         <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: "auto", paddingTop: 6 }}>
           {e.url && <a href={e.url} target="_blank" rel="noreferrer" style={{ ...chip(false), textDecoration: "none", color: "var(--color-ink)" }}>Open ↗</a>}
-          <button style={chip(bought)} onClick={() => onAddToCloset ? setBought(b => !b) : onChange(setDone(list, e.id, true))} aria-label={`Bought: ${e.text}`}>✓ Bought</button>
-          <button style={chip(false)} onClick={() => confirmRemove ? onChange(removeEntry(list, e.id)) : setConfirmRemove(true)}
+          <button style={chip(bought)} onClick={() => onAddToCloset ? setBought(b => !b) : onChange(cur => setDone(cur, e.id, true))} aria-label={`Bought: ${e.text}`}>✓ Bought</button>
+          <button style={chip(false)} onClick={() => confirmRemove ? onChange(cur => removeEntry(cur, e.id)) : setConfirmRemove(true)}
             aria-label={`Remove ${e.text}`}>{confirmRemove ? "Remove?" : "✕"}</button>
         </div>
         {bought && (
@@ -82,7 +82,7 @@ function WishCard({ e, list, onChange, wardrobe, apiKey, onAddToCloset }) {
             <div style={{ marginBottom: 6 }}>Congratulations. Add it to your closet?</div>
             <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
               <button style={chip(true)} onClick={() => onAddToCloset(e)}>Add to my closet</button>
-              <button style={chip(false)} onClick={() => onChange(setDone(list, e.id, true))}>Just mark bought</button>
+              <button style={chip(false)} onClick={() => onChange(cur => setDone(cur, e.id, true))}>Just mark bought</button>
             </div>
           </div>
         )}
@@ -237,7 +237,7 @@ export default function WishList({ list, onChange, wardrobe, apiKey, pendingWish
   const { total } = wishTotals(list);
 
   const save = (f) => {
-    onChange(addEntry(list, { ...f, source: "me" }));
+    onChange(cur => addEntry(cur, { ...f, source: "me" }));
     setAdding(null);
   };
   // For Mike (owner, 2026-11-22: "I'd like to share the wishlist with Mike").
@@ -327,7 +327,7 @@ export default function WishList({ list, onChange, wardrobe, apiKey, pendingWish
           </button>
           {boughtOpen && done.map(e => (
             <div key={e.id} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginTop: 8 }}>
-              <input type="checkbox" checked aria-label={`Still looking: ${e.text}`} onChange={() => onChange(setDone(list, e.id, false))}
+              <input type="checkbox" checked aria-label={`Still looking: ${e.text}`} onChange={() => onChange(cur => setDone(cur, e.id, false))}
                 style={{ marginTop: 2, width: 16, height: 16, accentColor: "var(--color-ink)", flexShrink: 0 }}/>
               <div style={{ flex: 1, fontSize: 12, color: "var(--color-text-2)", lineHeight: 1.4, textDecoration: "line-through" }}>{e.text}</div>
               <div style={{ fontSize: 10, color: "var(--color-text-muted)", textAlign: "right", lineHeight: 1.4 }}>

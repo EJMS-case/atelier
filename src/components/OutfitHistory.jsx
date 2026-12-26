@@ -136,7 +136,7 @@ export default function OutfitHistory({ wardrobe, available, setsMeta, onWearAga
   };
   const handleWearAgain = async (log) => {
     setWearingId(log.id);
-    try { await onWearAgain(log); const fresh = await sb.fetchOutfitLogs({ withCollageMeta: true }); setLogs(fresh); }
+    try { await onWearAgain(log); const fresh = await sb.fetchOutfitLogs({ withCollageMeta: true }); setLogs(fresh.filter(l => l.date_worn)); }
     catch (e) { console.error(e); }
     finally { setWearingId(null); }
   };
@@ -174,6 +174,7 @@ export default function OutfitHistory({ wardrobe, available, setsMeta, onWearAga
     return (
       <Suspense fallback={<RouteFallback/>}>
         <SilhouetteBuilder
+          wardrobe={wardrobe}
           builderPool={builderPool}
           setsMeta={setsMeta}
           apiKey={apiKey}

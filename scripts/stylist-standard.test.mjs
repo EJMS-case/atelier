@@ -237,7 +237,7 @@ test("the occasion brief is Style Me's rule, re-cut for one look", () => {
   assert.match(work, /is the office default/);
   assert.doesNotMatch(work, /2 of 3 looks/);
   const dinner = occasionBrief(["Dinner"]);
-  assert.match(dinner, /A dress is a strong option/);
+  assert.match(dinner, /a dress is a strong option/);
   assert.doesNotMatch(dinner, /one of the 3 looks/);
 });
 
@@ -327,7 +327,7 @@ test("the standard, the preamble, and the chat all carry the office preference u
 
 test("the weather brief is the same block the generator reads; chips fold aliases", () => {
   assert.match(weatherBrief(["Hot (85°F+)"]), /WEATHER: HOT — HARD CONSTRAINT/);
-  assert.match(weatherBrief(["Cool (40-54°F)"]), /Long sleeves REQUIRED/);
+  assert.match(weatherBrief(["Cool (40-54°F)"]), /Arms covered on every look/);
   assert.equal(weatherBrief([]), "");
   assert.deepEqual(canonicalOccasions(["Date Night", "Work", "Work", "", "Nonsense"]), ["Dinner", "Work"]);
 });

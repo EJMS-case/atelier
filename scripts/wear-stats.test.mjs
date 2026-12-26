@@ -272,3 +272,11 @@ test("the style read keeps her undated saved looks, once, and counts only the da
     assert.equal(r.source_count, 5, "source_count counts what App's stale check counts (dated looks)");
   } finally { globalThis.fetch = realFetch; }
 });
+
+test("the 3-day anti-repeat counts New York days, not UTC ones", async () => {
+  const { recentlyWornIds } = await import("../src/features/wear/wearApi.js");
+  // 8:30pm in New York on Dec 26 is already Dec 27 in UTC.
+  const now = new Date("2026-12-27T01:30:00Z");
+  const record = [{ date_worn: "2026-12-23", garment_ids: ["a"] }, { date_worn: "2026-12-22", garment_ids: ["b"] }];
+  assert.deepEqual(recentlyWornIds(record, { days: 3, now }), ["a"]);
+});

@@ -82,8 +82,8 @@ export async function loadShoppingList() {
   if (Array.isArray(remote)) { const list = cleanList(remote); writeLocal(list); return list; }
   return cleanList(readLocal() || []);
 }
-export async function saveShoppingList(list) {
+export async function saveShoppingList(list, opts) {
   const c = cleanList(list);
   writeLocal(c);
-  return sb.saveSettingJson(SHOPPING_LIST_KEY, c);
+  return sb.saveSettingJson(SHOPPING_LIST_KEY, c, opts);
 }

@@ -67,10 +67,10 @@ export async function loadBringNext() {
   if (remote && typeof remote === "object") { const m = cleanStars(remote); writeLocal(m); return m; }
   return cleanStars(readLocal() || {});
 }
-export function saveBringNext(map) {
+export function saveBringNext(map, opts) {
   const m = cleanStars(map);
   writeLocal(m);
-  return sb.saveSettingJson(BRING_NEXT_KEY, m);
+  return sb.saveSettingJson(BRING_NEXT_KEY, m, opts);
 }
 
 // ── STAR ANY TIME (owner, 2026-12-07) ───────────────────────────────────────

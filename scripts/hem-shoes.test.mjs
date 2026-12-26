@@ -87,3 +87,15 @@ test("every builder of a look applies it (source contract)", () => {
   assert.match(read("src/lib/ai/tripAdvisor.js"), /fixBootiesUnderHems\(/, "a trip day's AI look");
   assert.match(read("src/features/planner/tripStylist.js"), /fixBootiesUnderHems\(/, "the whole-trip pass");
 });
+
+test("the last completion reaches past the room's shoes before it leaves a look without any", async () => {
+  const { completeHemShoes } = await import("../src/utils/styling-validator.js");
+  const top = { id: "top", name: "Silk blouse", category: "Tops", subcategory: "Blouses" };
+  const items = [top, skirt, hendrix, sandal, missZ];
+  const idMap = { W001: "top", W002: skirt.id, W003: "hendrix", W004: "sandal", W005: "missz" };
+  const look = { looks: [{ items: ["W001", "W002", "W003"].map(id => ({ id })) }] };
+  // The room bans her pumps' shelf: the pump is still better than bare feet, and better than the bootie.
+  const slots = { banned: { subcategories: ["Stiletto", "Sandals"] } };
+  const out = completeHemShoes(look, idMap, items, { occasionSlots: slots, weather: "Cool (40-54°F)" });
+  assert.deepEqual(out.looks[0].items.map(i => i.id), ["W001", "W002", "W005"]);
+});

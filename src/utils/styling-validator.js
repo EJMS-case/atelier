@@ -146,6 +146,10 @@ function checkStructure(response) {
     failures.push("Response missing 'looks' array.");
     return failures;
   }
+  if (response.looks.length === 0) {
+    failures.push("No looks came back. Build the look from the inventory, or return no_viable_looks with a stylist_note.");
+    return failures;
+  }
   const required = ["vibe", "items", "silhouette", "focal_point", "color_strategy", "texture_story", "rationale"];
   response.looks.forEach((look, i) => {
     for (const field of required) {
@@ -627,18 +631,21 @@ function checkBag(response, idMap, allItems, occasion, occasionSlots) {
 function checkRequestedItems(response, idMap, forceIncludeIds) {
   if (!forceIncludeIds || forceIncludeIds.length === 0) return [];
   // forceIncludeIds are real Supabase IDs; idMap is shortId → realId.
-  const requested = new Set(forceIncludeIds);
+  // Named by W-ID: the retry prompt carries this line, and the inventory the
+  // model picks from knows no other id.
+  const requested = new Map(Object.entries(idMap).filter(([, real]) => forceIncludeIds.includes(real)).map(([short, real]) => [real, short]));
+  if (requested.size === 0) return [];
   const usedRealIds = new Set();
   response.looks.forEach(look => {
     (look.items || []).forEach(item => {
       usedRealIds.add(realIdOf(item, idMap));
     });
   });
-  const matched = [...requested].filter(id => usedRealIds.has(id));
-  if (matched.length === 0) {
-    return [`She explicitly asked for these item IDs: ${[...requested].join(", ")}. NONE of them appear in any look. At least one must be included across the three looks — rebuild.`];
-  }
-  return [];
+  if ([...requested.keys()].some(id => usedRealIds.has(id))) return [];
+  const names = [...requested.values()].join(", ");
+  return [requested.size === 1
+    ? `She asked for ${names} and it is not in the answer. Build a look around it.`
+    : `She asked for ${names} and none of them are in the answer. Build a look around at least one.`];
 }
 
 /**
@@ -698,6 +705,9 @@ function checkHosieryPairing(response, idMap, allItems) {
     const resolved = resolveLookItems(look, idMap, allItems);
     const hosiery = resolved.find(isHosieryItem);
     if (!hosiery) return;
+    // Nothing on the lower half yet is a missing piece (checkLowerHalf says
+    // so), not hosiery under trousers.
+    if (!resolved.some(it => ["dress", "lower"].includes(getGarmentRole(it)))) return;
 
     const bareLeg = resolved.some(it => {
       const role = getGarmentRole(it);
@@ -1421,12 +1431,14 @@ export function completeHemShoes(parsed, idMap, allItems, ctx = {}) {
   if (!parsed?.looks?.length) return null;
   const byId = itemIdIndex(allItems);
   const shortOf = new Map();
-  const pool = [];
+  const pool = [], anyShoe = [];
   for (const [shortId, realId] of Object.entries(idMap)) {
     const item = byId.get(String(realId));
     if (!item || item.category !== "Shoes") continue;
-    if (itemViolatesContext(shortId, idMap, allItems, { weather, activeExclusions, occasionSlots, forceIncludeIds })) continue;
+    if (itemViolatesContext(shortId, idMap, allItems, { weather, activeExclusions, occasionSlots: {}, forceIncludeIds })) continue;
     shortOf.set(item.id, shortId);
+    anyShoe.push(item);
+    if (itemViolatesContext(shortId, idMap, allItems, { weather, activeExclusions, occasionSlots, forceIncludeIds })) continue;
     pool.push(item);
   }
   const usedElsewhere = new Set(externalUsed ? [...externalUsed] : []);
@@ -1440,7 +1452,14 @@ export function completeHemShoes(parsed, idMap, allItems, ctx = {}) {
     const resolved = resolveLookItems(look, idMap, allItems);
     let fixed = freshPool.length && freshPool.length < pool.length
       ? fixBootiesUnderHems(resolved, freshPool, { weather, avoidIds, trendText }) : resolved;
-    if (fixed === resolved) fixed = fixBootiesUnderHems(resolved, pool, { weather, avoidIds, trendText });
+    // This runs last, after the shoe salvage, so a swap that finds nothing
+    // would ship a look with no shoes. Reach wider before that: every shoe
+    // this room allows, then every shoe her own filters allow.
+    const hasShoe = (l) => l.some(it => it.category === "Shoes");
+    for (const wider of [pool, anyShoe]) {
+      if (fixed !== resolved && hasShoe(fixed)) break;
+      fixed = fixBootiesUnderHems(resolved, wider, { weather, avoidIds, trendText });
+    }
     if (fixed === resolved) return look;
     const keep = new Set(fixed.map(it => it.id));
     const items = look.items.filter(li => {
@@ -1721,6 +1740,7 @@ async function runValidatedLooks({
   contactSheets = [],
   forceIncludeIds = [],
   onlyRescueIds = [],
+  lookCount = 3,
   onLook,
   onProgress,
   watchdog = {},
@@ -1796,7 +1816,7 @@ async function runValidatedLooks({
         }
       }
       const slotHintBlock = slotHints.length > 0 ? `\n\n${slotHints.join("\n")}` : "";
-      dynamicText += `${prefix}\n\n⚠️ RETRY ${attempt}/${MAX_RETRIES} — your previous response failed validation:\n${failureList}${slotHintBlock}\n\nPlease fix these specific issues and regenerate. Respond with the corrected JSON only.`;
+      dynamicText += `${prefix}\n\n⚠️ RETRY ${attempt}/${MAX_RETRIES} — your previous response failed validation:\n${failureList}${slotHintBlock}\n\nPlease fix these specific issues and return the corrected answer through the return_looks tool.`;
     }
 
     // Build message content — always an array, in cache order:
@@ -1929,6 +1949,9 @@ async function runValidatedLooks({
                 ...checkCoordSets(candidate, idMap, allItems),
                 ...checkCompleteSets(candidate, idMap, allItems),
                 ...checkHosieryPairing(candidate, idMap, allItems),
+                // One look asked for: it is the one that owes her the piece
+                // she named. (With several, another look may carry it.)
+                ...(lookCount === 1 ? checkRequestedItems(candidate, idMap, forceIncludeIds) : []),
                 // Office coverage is SOFT and is honored by COMPLETION below,
                 // not by holding the look back.
                 ...checkItemCount(candidate, idMap, allItems).filter(f => f.includes("minimum")),
@@ -1995,6 +2018,9 @@ async function runValidatedLooks({
         retryReason = e.stalled ? "the stylist stalled" : e.message;
         continue;
       }
+      // Looks are already in hand from an earlier attempt: finish one of them
+      // below rather than losing the tap to a blip on the retry.
+      if (transient && lastParsed?.looks?.length) break;
       throw e;
     }
     rec.totalMs = rec.totalMs ?? (Date.now() - attemptStarted);
@@ -2065,9 +2091,17 @@ async function runValidatedLooks({
     rec.outcome = "hard_fail";
     retryReason = hardFailures[0].message;
     lastFailures = failures;
-    lastParsed = parsed;
+    if (parsed.looks?.length) lastParsed = parsed;
     console.warn(`[Atelier Validator] Attempt ${attempt + 1} failed with ${failures.length} issues (stripped ${lastStrippedCount} invalid IDs):`,
       failures.map(f => f.message));
+  }
+
+  // The last answer with looks in it is what gets salvaged. When a later
+  // attempt came back malformed or not at all, `lastFailures` described that
+  // attempt (or nothing), and the looks shipped with their problems unread:
+  // a Dinner look with no shoes.
+  if (lastParsed?.looks?.length) {
+    lastFailures = runAllChecks(lastParsed, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
   }
 
   // Snapshot the model's terminal output BEFORE any salvage mutates it. The

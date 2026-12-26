@@ -499,6 +499,9 @@ await check("Closet → a garment's Edit screen: one stylist-line field, no Note
   // Each row draws the look as an outfit (LookTile: a composed collage of
   // every piece, this garment included) and the tile opens the day — owner,
   // 2026-10-04: "I want to click it and see the whole canvas".
+  // The rows sit below the fold, and a tile draws only when it is near the screen.
+  await page.locator('button[aria-label$="in the Planner"]').first().scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => [...document.querySelectorAll('button[aria-label$="in the Planner"]')].some(b => b.querySelector("img")), null, { timeout: 5000 }).catch(() => {});
   const tiles = await page.evaluate(() => [...document.querySelectorAll('button[aria-label$="in the Planner"]')]
     .filter(b => b.querySelector("img")).length);
   if (tiles === 0) throw new Error("no worn-look tile draws the outfit as a collage");

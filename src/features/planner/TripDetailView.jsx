@@ -17,7 +17,7 @@ import { SEASONAL_HIGHS, nyToday, shortDayLabel } from "../../lib/time.js";
 import { tripStatusActions, statusOf, isTripUnderway, dueToStartLine } from "./tripStatus.js";
 import EditorialCollage from "../../components/EditorialCollage.jsx";
 import TrimmedImage from "../../components/TrimmedImage.jsx";
-import { outfitsOf, newOutfitId, buildPlanPayload, flattenPlanItemIds, outfitCoverageGaps, tripCommittedIds, DAYPART_EVENING, occasionsOfLook } from "./outfits.js";
+import { outfitsOf, newOutfitId, buildPlanPayload, flattenPlanItemIds, outfitCoverageGaps, tripCommittedIds, DAYPART_EVENING, occasionsOfLook, sigOf } from "./outfits.js";
 import { resolveItemIds, isHosieryItem, pieceSubLabel } from "../../utils/item-helpers.js";
 import { TRIP_ACTIVITIES, buildDailyOutfits, eveningForDay } from "./tripPacker.js";
 import MustIncludePicker from "./MustIncludePicker.jsx";
@@ -80,13 +80,18 @@ function parseBrief(notes) {
  *                                      status/packing changes (wave 2)
  * @param {Function} [props.onItemsClosetChanged] - (ids, closetId) → patch App's local
  *                                      items state after a bulk closet reassign (B5)
+ * @param {Function} [props.onTripPatched] - (id, patch) → the planner's own copy of the trip
  */
-export default function TripDetailView({ trip: initialTrip, available, wardrobe: wardrobeProp, closets, apiKey, onBack, onBuildDay, onRefreshActiveTrip, onItemsClosetChanged }) {
+export default function TripDetailView({ trip: initialTrip, available, wardrobe: wardrobeProp, closets, apiKey, onBack, onBuildDay, onRefreshActiveTrip, onItemsClosetChanged, onTripPatched }) {
   // Local copy so "+ Add day" can mutate end_date without re-fetching the
   // trip list. Re-syncs to the parent's prop if the user picks a different
   // trip (handled by the useEffect on initialTrip.id below).
   const [trip, setTrip] = useState(initialTrip);
   useEffect(() => { setTrip(initialTrip); }, [initialTrip.id]);
+  // What this screen changes on the trip goes back to the planner's copy:
+  // returning from ⊞ Build mounts this screen again from that copy, and the
+  // old one dropped the pins and days she had just set.
+  const patchTrip = (patch) => { setTrip(t => ({ ...t, ...patch })); onTripPatched?.(trip.id, patch); };
 
   const [tab, setTab] = useState("looks");
   const [plans, setPlans] = useState({});       // { iso: plan }
@@ -195,6 +200,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
         if (!result) return;
         setBrief(result);
         updateTrip(trip.id, { notes: JSON.stringify(result) }).catch(() => {});
+        onTripPatched?.(trip.id, { notes: JSON.stringify(result) });
       })
       .finally(() => setBriefLoading(false));
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -223,7 +229,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
   const weatherForDay = (iso) => {
     const forecastHigh = forecast?.[iso]?.high;
     if (forecastHigh != null) return bucketFromHigh(forecastHigh);
-    const highF = brief?.tempHighF ?? SEASONAL_HIGHS[new Date(iso + "T00:00:00Z").getMonth()];
+    const highF = brief?.tempHighF ?? SEASONAL_HIGHS[new Date(iso + "T00:00:00Z").getUTCMonth()];
     return bucketFromHigh(highF);
   };
   // Used for the per-day temperature label (more accurate than brief.tempHighF
@@ -409,7 +415,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
   // Packing temperature for one day — tempHighForDay's forecast→brief chain
   // with the seasonal last resort (one priority rule, defined once above).
   const highForDay = (iso) =>
-    tempHighForDay(iso) ?? SEASONAL_HIGHS[new Date(iso + "T00:00:00Z").getMonth()];
+    tempHighForDay(iso) ?? SEASONAL_HIGHS[new Date(iso + "T00:00:00Z").getUTCMonth()];
 
   // Which outfit ids currently reference an item (across the whole trip).
   const outfitIdsFor = (itemId) => {
@@ -484,7 +490,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
       setMustIncludeIds(next);
       mustIncludeRef.current = next;
       try { await updateTrip(trip.id, { must_include_ids: stillPinned }); } catch { /* non-fatal */ }
-      setTrip(t => ({ ...t, must_include_ids: stillPinned }));
+      patchTrip({ must_include_ids: stillPinned });
     }
     const pool = regenPool(excluded);
     // What is still coming, read now — the status flip above has already
@@ -628,7 +634,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
   // entering 'active' is what swaps her suitcase in and out of styling.
   async function applyStatus(next) {
     await updateTrip(trip.id, { status: next });
-    setTrip(prev => ({ ...prev, status: next }));
+    patchTrip({ status: next });
     await onRefreshActiveTrip?.();
   }
 
@@ -775,7 +781,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
     setMustIncludeIds(next);
     try {
       await updateTrip(trip.id, { must_include_ids: [...next] });
-      setTrip(t => ({ ...t, must_include_ids: [...next] }));
+      patchTrip({ must_include_ids: [...next] });
     } catch { /* non-fatal — pins still apply for this session */ }
     // Rows for a newly pinned piece (and cleanup for an unpinned one) come
     // from the standard reconcile, which now reads the pin set.
@@ -791,24 +797,56 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
         itemIds:  o.items || [],
       })));
 
-  // Persist a full plan row (with `outfits` and legacy mirrors) and patch the
-  // local plans map. Used by every mutation path below — generate, regenerate,
-  // add outfit, remove outfit, change occasion.
-  async function persistPlan(iso, outfits, extras = {}) {
-    const payload = buildPlanPayload({
+  // A column already cleared on screen is sent cleared again: the save that
+  // first cleared it may have been overtaken by this one.
+  const firstLookColumns = (was, outfits) => {
+    const changed = sigOf(outfitsOf(was)[0]?.items) !== sigOf(outfits[0]?.items);
+    return {
+      ...(changed || was?.layout_data === null ? { layout_data: null } : {}),
+      ...(changed || was?.outfit_log_id === null ? { outfit_log_id: null } : {}),
+    };
+  };
+  // The row for one trip day. The day's own note stays; the row's saved
+  // arrangement and linked look describe its FIRST look, so they go when that
+  // look's pieces change (an upsert keeps every column it isn't sent).
+  const tripDayPayload = (iso, outfits, was, extras = {}) => ({
+    ...buildPlanPayload({
       date: iso,
       outfits,
       source: "trip",
-      notes: trip.destination || null,
+      notes: was?.notes ?? trip.destination ?? null,
       weather: weatherForDay(iso),
       activity: extras.activity ?? dayActivity[iso] ?? null,
       day_label: extras.day_label ?? dayLabel[iso] ?? null,
-    });
-    const saved = await savePlan(payload);
-    const row = Array.isArray(saved) ? saved[0] : saved;
-    const merged = { ...(row || {}), ...payload };
-    setPlans(prev => ({ ...prev, [iso]: merged }));
-    return merged;
+    }),
+    ...firstLookColumns(was, outfits),
+  });
+
+  // Save a day: on screen at once, then to the cloud, one save at a time per
+  // day. Typing a label saves on every keystroke, and two saves in flight
+  // could land in the wrong order; a save already overtaken by a newer one is
+  // skipped. A failed save says so and puts the cloud's version back.
+  const daySaves = useRef(new Map()); // iso → { n, chain }
+  async function persistPlan(iso, outfits, extras = {}) {
+    const payload = tripDayPayload(iso, outfits, extras.was ?? plans[iso], extras);
+    setPlans(prev => ({ ...prev, [iso]: { ...(prev[iso] || {}), ...payload } }));
+    const slot = daySaves.current.get(iso) || { n: 0, chain: Promise.resolve() };
+    daySaves.current.set(iso, slot);
+    const n = ++slot.n;
+    const run = slot.chain.catch(() => {}).then(() => (slot.n === n ? savePlan(payload) : null));
+    slot.chain = run;
+    try { await run; }
+    catch (e) {
+      setError("Couldn't save that change to the trip. Check your connection and try again.");
+      refreshPlans();
+      throw e;
+    }
+    return { ...(extras.was ?? plans[iso] ?? {}), ...payload };
+  }
+  // The day as the cloud has it now, after this screen's own saves landed.
+  async function freshDay(iso) {
+    await daySaves.current.get(iso)?.chain.catch(() => {});
+    return (await fetchPlansBetween(iso, iso))?.[0] || null;
   }
 
   // Generate a look for one outfit slot on a day. outfitIdx === null means
@@ -838,25 +876,21 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
       const skipOutfitId = outfitIdx === "append" ? null
         : (outfitIdx == null ? existing[0]?.id : existing[outfitIdx]?.id) || null;
       const look = await generateTripDayLook(poolForDay(iso, occasion), occasion, weather, trip.destination, apiKey, {
+        wardrobe,
         priorDays, brief, activity, preferItemIds,
         mustIncludeIds: unplacedPins(plans, skipOutfitId),
       });
       if (!look) { setError("Couldn't generate a look — try again."); return; }
 
-      let nextOutfits;
-      if (outfitIdx === "append") {
-        nextOutfits = [...existing, { id: newOutfitId(), label: "", occasion, items: look.items }];
-      } else if (outfitIdx == null || existing.length === 0) {
-        // Replace the primary outfit (or create one if none existed).
-        const id = existing[0]?.id || newOutfitId();
-        const label = existing[0]?.label || "";
-        nextOutfits = [{ id, label, occasion, items: look.items }, ...existing.slice(1)];
-      } else {
-        nextOutfits = existing.map((o, i) => i === outfitIdx
-          ? { ...o, occasion, items: look.items }
-          : o);
-      }
-      await persistPlan(iso, nextOutfits);
+      // The day may have changed while Atelier worked (a look moved here, one
+      // built in the builder): put the look into the day as it is now.
+      const now = await freshDay(iso);
+      const current = outfitsOf(now);
+      const target = current.findIndex(o => o.id === skipOutfitId);
+      const nextOutfits = target === -1
+        ? [...current, { id: newOutfitId(), label: "", occasion, items: look.items }]
+        : current.map((o, i) => (i === target ? { ...o, occasion, items: look.items } : o));
+      await persistPlan(iso, nextOutfits, { was: now });
     } catch (e) {
       setError(e.message || "Generation failed.");
     } finally {
@@ -882,14 +916,16 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
     const start = { ...plans };
     startRun(generateAllKey, async () => {
       let running = start;
-      const save = async (iso, outfits, weather) => {
-        const payload = buildPlanPayload({
-          date: iso, outfits, source: "trip", notes: trip.destination || null, weather,
-          activity: dayActivity[iso] || null, day_label: dayLabel[iso] || null,
-        });
-        const saved = await savePlan(payload);
-        running = { ...running, [iso]: { ...(Array.isArray(saved) ? saved[0] : saved || {}), ...payload } };
-        setPlans(running);
+      // False when she planned the day herself while this ran: hers stays.
+      const save = async (iso, outfits) => {
+        const now = await freshDay(iso);
+        const hers = outfitsOf(now).length > 0;
+        const payload = hers ? null : tripDayPayload(iso, outfits, now);
+        if (payload) await savePlan(payload);
+        const row = { ...(now || {}), ...(payload || {}) };
+        running = { ...running, [iso]: row };
+        setPlans(prev => ({ ...prev, [iso]: row }));
+        return !hers;
       };
       const spec = empty.map(iso => {
         const dayIdx = days.indexOf(iso);
@@ -912,7 +948,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
       try {
         const { styleTrip } = await import("./tripStylist.js");
         const pins = unplacedPins(start);
-        styled = await styleTrip({ days: spec, fixed, destination: trip.destination, brief, prefer: preferItemIds, pins: pins.size ? pins : null, apiKey });
+        styled = await styleTrip({ days: spec, wardrobe, fixed, destination: trip.destination, brief, prefer: preferItemIds, pins: pins.size ? pins : null, apiKey });
       } catch (e) {
         if (e?.status === 401 || e?.status === 429) throw e;
       }
@@ -926,26 +962,30 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
         // The single-day look for whatever the trip pass left unusable.
         if (!s?.look) {
           const look = await generateTripDayLook(d.pool, d.occasion, d.weather, trip.destination, apiKey, {
+        wardrobe,
             priorDays: buildPriorDays(d.iso, running), brief, activity: d.activity, preferItemIds, mustIncludeIds: unplacedPins(running),
           });
           if (look) outfits.unshift({ id: newOutfitId(), label: "", occasion: d.occasion, items: look.items });
         }
         if (d.evening && !s?.evening && outfits.length) {
           const eve = await generateTripDayLook(d.eveningPool, d.evening, d.weather, trip.destination, apiKey, {
+        wardrobe,
             priorDays: [...buildPriorDays(d.iso, running), { occasion: d.occasion, weather: d.weather, itemIds: outfits[0].items }],
             brief, activity: d.activity, preferItemIds, mustIncludeIds: unplacedPins(running),
           });
           if (eve) outfits.push({ id: newOutfitId(), label: DAYPART_EVENING, occasion: d.evening, items: eve.items });
         }
         if (!outfits.length) continue;
-        await save(d.iso, outfits, d.weather);
-        filled++;
+        if (await save(d.iso, outfits)) filled++;
       }
       return { filled, story: styled?.story || "" };
     });
   };
   useEffect(() => {
     if (generateAllRun.status === "error") setError(generateAllRun.error || "Generation failed.");
+    // Left and came back while it ran: its looks were saved, not shown here.
+    if (generateAllRun.status === "done") refreshPlans();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [generateAllRun.status, generateAllRun.error]);
 
   const handleClearDay = async (iso) => {
@@ -1009,7 +1049,6 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
     const used = new Set(existing.map(o => o.occasion).filter(Boolean));
     const occasion = ["Dinner","Occasion","Lounge","Casual"].find(o => !used.has(o)) || "Casual";
     const next = [...existing, { id: newOutfitId(), label: "", occasion, items: [] }];
-    setPlans(prev => ({ ...prev, [iso]: { ...(prev[iso] || {}), outfits: next } }));
     persistPlan(iso, next).catch(() => {});
   };
 
@@ -1019,8 +1058,6 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
     const existing = outfitsOf(plans[iso]);
     if (!existing[outfitIdx]) return;
     const next = existing.map((o, i) => i === outfitIdx ? { ...o, label } : o);
-    // Optimistic local update so the input stays responsive while saving.
-    setPlans(prev => ({ ...prev, [iso]: { ...(prev[iso] || {}), outfits: next } }));
     persistPlan(iso, next).catch(() => {});
   };
 
@@ -1049,8 +1086,6 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
   const handleDayLabelChange = (iso, label) => {
     setDayLabel(prev => ({ ...prev, [iso]: label }));
     const existing = outfitsOf(plans[iso]);
-    // Optimistic — keep the input responsive even if the upsert lags.
-    setPlans(prev => ({ ...prev, [iso]: { ...(prev[iso] || { date: iso }), day_label: label } }));
     persistPlan(iso, existing, { day_label: label }).catch(() => {});
   };
 
@@ -1064,7 +1099,7 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
       const cur = new Date(trip.end_date + "T00:00:00Z");
       const nextEnd = new Date(cur.getTime() + 86400000).toISOString().slice(0, 10);
       await updateTrip(trip.id, { end_date: nextEnd });
-      setTrip(prev => ({ ...prev, end_date: nextEnd }));
+      patchTrip({ end_date: nextEnd });
     } catch (e) {
       setError(e.message || "Couldn't add a day.");
     } finally {
@@ -1548,7 +1583,10 @@ export default function TripDetailView({ trip: initialTrip, available, wardrobe:
                               {outfitItems.length > 0 ? "↺ Regenerate" : "✦ Generate"}
                             </button>
                             {onBuildDay && (
-                              <button onClick={() => onBuildDay(iso, outfit.items || [], outfitIdx, null, editPoolIds(iso, outfit.occasion, outfit.items || []), occasionsOfLook(outfit))}
+                              <button onClick={() => onBuildDay(iso, outfit.items || [], outfitIdx, null, editPoolIds(iso, outfit.occasion, outfit.items || []), occasionsOfLook(outfit), {
+                                weather: plans[iso]?.weather, weathers: plans[iso]?.weathers,
+                                layout_data: outfitIdx === 0 ? plans[iso]?.layout_data : null,
+                              })}
                                 style={{ flex: 1, padding: "7px 0", background: "transparent", color: PALETTE.soft, border: `1px solid ${PALETTE.line}`, borderRadius: 6, fontSize: 10, letterSpacing: "0.1em", cursor: "pointer" }}>
                                 ⊞ Build
                               </button>

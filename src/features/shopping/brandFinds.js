@@ -29,9 +29,9 @@ export async function loadBrandFinds() {
   if (Array.isArray(remote)) { const list = clean(remote); writeLocal(list); return list; }
   return clean(readLocal() || []);
 }
-export async function saveBrandFinds(list) {
+export async function saveBrandFinds(list, opts) {
   const c = clean(list);
   writeLocal(c);
-  return sb.saveSettingJson(BRAND_FINDS_KEY, c);
+  return sb.saveSettingJson(BRAND_FINDS_KEY, c, opts);
 }
 

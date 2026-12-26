@@ -7,6 +7,7 @@ import { saveLookFeedback, fetchItemFeedbackScores, lookHash } from "./features/
 import { savePlan, deletePlan } from "./features/planner/plannerApi.js";
 import { deriveWearStats, applyWearStats, lookHistory, wornLooks, recentlyWornIds } from "./features/wear/wearApi.js";
 import { FINGERPRINT_REFRESH_EVERY } from "./features/profile/learningHealth.js";
+import { useSettingCopy } from "./lib/settingCopy.js";
 import { runRecutDrip } from "./features/images/recutDrip.js";
 import HomeView from "./features/home/HomeView.jsx";
 import ErrorBoundary from "./components/ErrorBoundary.jsx";
@@ -20,7 +21,7 @@ import RequestReadBack from "./features/stylist/RequestReadBack.jsx";
 import { autoColorPairs } from "./utils/wardrobe-coverage.js";
 import {
   RECENT_LOOKS_KEY,
-  loadLocalItems, saveLocalItems, loadApiKey, saveApiKey,
+  loadApiKey, saveApiKey,
   loadSetsMeta, saveSetsMeta, loadStylePrefs, loadAboutMe,
   loadActiveClosetId, saveActiveClosetId, loadClosets, saveClosets,
   migrateLocalStorage,
@@ -31,9 +32,10 @@ import { runWhenIdle } from "./utils/idle.js";
 import { compareSetsByName, compareSetsByType, setMembers } from "./features/closet/setType.js";
 import { resolveVisibleWardrobe, packedItemIds, miscItemsForCloset, withoutMisc, isMiscItem, poolIncluding } from "./features/closet/useVisibleWardrobe.js";
 import { sb, wearWriteCount } from "./lib/supabase.js";
-import { migrateImages, migrateAndSync } from "./lib/migrate.js";
+import { useClosetItems, patchItem } from "./features/closet/useClosetItems.js";
 import { fetchClosetForecast } from "./lib/weather.js";
 import { nyToday, todayInTz } from "./lib/time.js";
+import { geocodeDestination } from "./lib/geocode.js";
 // The AI layer (stylist.js → prompts / sampler / validator / zod) is imported
 // dynamically at the call sites below so its ~170kB of schema + prompt code
 // stays out of the initial bundle — it only loads on the first Style Me tap
@@ -47,7 +49,7 @@ import FilterBar from "./components/FilterBar.jsx";
 import SetCard from "./components/SetCard.jsx";
 import ItemCard from "./components/ItemCard.jsx";
 import RouteFallback from "./components/RouteFallback.jsx";
-import Thumb, { forgetThumb } from "./components/Thumb.jsx";
+import Thumb, { dropThumb } from "./components/Thumb.jsx";
 import LookCard from "./components/LookCard.jsx";
 import ClearableInput from "./components/ClearableInput.jsx";
 import { diffLookEdits } from "./features/stylist/lookEdits.js";
@@ -76,7 +78,7 @@ import { tagsFor } from "./lib/multitag.js";
 import { fetchPlansBetween } from "./features/planner/plannerApi.js";
 import { dueToStart } from "./features/planner/tripStatus.js";
 import { browsedClosetId, closetGridPool, moveTargets } from "./features/closet/browseCloset.js";
-import { starredFor, setStars, loadBringNext, saveBringNext, starTargets, bringLists } from "./features/planner/bringNext.js";
+import { starredFor, setStars, loadBringNext, saveBringNext, starTargets, bringLists, BRING_NEXT_KEY } from "./features/planner/bringNext.js";
 import { lookEcho, echoLine } from "./features/stylist/lookEcho.js";
 
 // Rename any pre-namespace localStorage keys from older app builds. Runs once
@@ -120,6 +122,24 @@ async function pinWornToDate({ date, itemIds, occasion }) {
   }
 }
 
+// She edited a look she wore: the planner day it was pinned to takes the new
+// pieces. Left alone, the day kept the old look and the record counted both.
+async function repinWorn({ date, beforeIds, look }) {
+  const existing = (await fetchPlansBetween(date, date))?.[0];
+  const current = outfitsOf(existing);
+  const idx = current.findIndex(o => sameItemSet(o.items, beforeIds));
+  if (idx === -1) return;
+  const occasions = tagsFor(look, "occasions", "occasion");
+  await savePlan(planRowOver(existing, {
+    date, source: "worn",
+    outfits: current.map((o, i) => (i === idx
+      ? { ...o, items: look.garment_ids, ...(occasions.length ? { occasion: occasions[0], occasions } : {}) }
+      : o)),
+    weathers: unionTags(existing.weathers, existing.weather),
+    layoutData: idx === 0 ? (look.layout_data ?? null) : undefined,
+  }));
+}
+
 async function unpinWornFromDate({ date, itemIds }) {
   if (!date) return;
   try {
@@ -159,7 +179,7 @@ function StylingElapsed({ startedAt }) {
 }
 
 export default function App() {
-  const [items,      setItems]      = useState(() => loadLocalItems());
+  const { items, itemsRef, commitItems, saveRow } = useClosetItems({ photoReplaced: dropThumb });
   // ── Multi-closet (Phase A) ──
   // `closets` is the cached list of closet rows (seed pair until the fetch
   // lands); `activeClosetId` is the device-persisted mode switch.
@@ -407,11 +427,9 @@ export default function App() {
     if (ifFresh && last.writes === wearWriteCount() && Date.now() - last.at < 5 * 60 * 1000) {
       return Promise.resolve(null);
     }
-    wearReadRef.current = { at: Date.now(), writes: wearWriteCount() };
-    const p = Promise.all([
-      sb.fetchAllPlans().catch(() => []),
-      sb.fetchOutfitLogs().catch(() => []),
-    ]).then(([plans, logs]) => {
+    const read = { at: Date.now(), writes: wearWriteCount() };
+    const p = Promise.all([sb.fetchAllPlans(), sb.fetchOutfitLogs()]).then(([plans, logs]) => {
+      wearReadRef.current = read; // stamped only once the record is in hand
       const stats = deriveWearStats(plans || [], logs || []);
       wearStatsRef.current = stats;
       // Raw logs ride along in state so the stylist's occasion-memory block
@@ -419,6 +437,12 @@ export default function App() {
       // per-tap network call. Refreshes with every Home-mount refresh.
       setWearData({ plans: plans || [], logs: logs || [], stats });
       return { plans: plans || [], logs: logs || [] };
+    }).catch((e) => {
+      // A failed read keeps the last record: an empty one hid every wear and
+      // dropped the 3-day anti-repeat until the next refresh.
+      console.warn("[Atelier] wear record read failed:", e?.message);
+      setWearData(prev => prev.stats ? prev : { plans: [], logs: [], stats: deriveWearStats([], []) });
+      return null;
     }).finally(() => { wearFetchRef.current = null; });
     wearFetchRef.current = p;
     return p;
@@ -440,10 +464,12 @@ export default function App() {
   // Passed down to the planner — wave 2's activation / suitcase-close flows
   // call it after flipping trip status so the pool updates app-wide.
   const refreshActiveTrip = useCallback(async () => {
-    const trip = await sb.fetchActiveTrip();   // soft-fails to null
+    // A read that failed is not "no trip": keep what is on screen.
+    let trip;
+    try { trip = await sb.fetchActiveTrip({ strict: true }); } catch { return; }
     setActiveTrip(trip);
-    const rows = trip ? await sb.fetchTripItems(trip.id).catch(() => []) : [];
-    setActiveTripItems(rows || []);
+    const rows = trip ? await sb.fetchTripItems(trip.id).catch(() => null) : [];
+    setActiveTripItems(prev => rows || prev.filter(r => r.trip_id === trip.id));
     if (trip) { setDueTrip(null); return; }
     const today = nyToday();
     const covering = await sb.fetchTripsBetween(today, today).catch(() => []);
@@ -497,7 +523,7 @@ export default function App() {
   // features/closet/useVisibleWardrobe.js — read that before adding a fourth.
   //
   //   items      RAW persisted rows, Misc included. App-internal ONLY: the sync
-  //              machinery (persistItems / mergeItems / forceSyncAll) and
+  //              machinery (commitItems / mergeItems / forceSyncAll) and
   //              SettingsView's closet-agnostic orphan scan. Styles nothing.
   //   wardrobe   Everything she OWNS that can be styled. Answers "does she own
   //              this?" — so it resolves anything already committed: a saved
@@ -552,8 +578,7 @@ export default function App() {
   // them, and the "To bring next time" list (view "bring") shows them.
   // The map is one small settings row, read once at mount: Home's row and
   // the list both show it.
-  const [bringNextMap, setBringNextMap] = useState(null);
-  useEffect(() => { loadBringNext().then(setBringNextMap).catch(() => setBringNextMap({})); }, []);
+  const [bringNextMap, changeBringNext] = useSettingCopy({ key: BRING_NEXT_KEY, load: loadBringNext, save: saveBringNext, initial: null, what: "★ list" });
   const tripPlaceName = activeTrip
     ? (closets.find(c => c.id === activeTrip.destination_closet_id)?.name || activeTrip.destination || activeTrip.destination_city || "this trip")
     : "";
@@ -569,12 +594,10 @@ export default function App() {
   const starPlaceName = starTarget?.name || "";
   const starredHere = useMemo(() => starredFor(bringNextMap || {}, starKey), [bringNextMap, starKey]);
   const updateStars = useCallback((key, ids, on) => {
-    setBringNextMap(prev => {
-      const next = setStars(prev || {}, key, ids, on);
-      saveBringNext(next).catch(() => alert("⚠️ Couldn't save your ★ — check your connection and try again."));
-      return next;
+    changeBringNext(prev => setStars(prev || {}, key, ids, on)).then(ok => {
+      if (!ok) alert("⚠️ Your ★ didn't reach the cloud. Check your connection; the next ★ you add or remove sends the whole list.");
     });
-  }, []);
+  }, [changeBringNext]);
   const starSelected = useCallback(() => {
     if (!starKey || selectedIds.length === 0) return;
     const allStarred = selectedIds.every(id => starredHere.has(id));
@@ -668,24 +691,75 @@ export default function App() {
   // App's local items so the grids agree without a full reload.
   const applyItemsClosetChange = useCallback((ids, closetId) => {
     const idSet = new Set(ids);
-    setItems(prev => {
-      const next = prev.map(it => idSet.has(it.id) ? { ...it, closet_id: closetId } : it);
-      saveLocalItems(next);
-      return next;
-    });
-  }, []);
+    commitItems(prev => prev.map(it => idSet.has(it.id) ? { ...it, closet_id: closetId } : it));
+  }, [commitItems]);
 
-  // ── Auto-populate today's weather from the active closet's forecast.
-  // Weather stays editable — the user can override any chip at any time.
-  // Only fires when the Set is empty (fresh load, after user clears to "Any",
-  // or right after a closet switch — switchCloset empties it on purpose).
+  // ♥ and Save on one Style Me card are one saved look. Keyed by its pieces;
+  // the value is the save in flight, so a quick second tap waits for it.
+  const styledLogsRef = useRef(new Map());
+  const saveStyledLook = (log) => {
+    const sig = sigOf(log.garment_ids);
+    const prior = styledLogsRef.current.get(sig);
+    let had = null;
+    const saving = (async () => {
+      had = await prior?.catch(() => null);
+      let rows = null;
+      // Worn on a second date is a second wear, not an edit of the first.
+      if (had?.id && !(had.date_worn && log.date_worn && had.date_worn !== log.date_worn)) {
+        rows = await sb.updateOutfitLog(had.id, Object.fromEntries(Object.entries(log).filter(([, v]) => v != null)));
+      }
+      // Provenance (migration 0036): a look Style Me generated, as opposed
+      // to one she built herself in the builder.
+      const first = (r) => (Array.isArray(r) ? r[0] : r);
+      return first(rows) || first(await sb.saveOutfitLog({ source: "style_me", ...log }));
+    })();
+    styledLogsRef.current.set(sig, saving);
+    // A failed edit leaves the saved look it was editing, so trying again
+    // edits that one rather than saving a second.
+    saving.catch(() => {
+      if (styledLogsRef.current.get(sig) !== saving) return;
+      if (had?.id) styledLogsRef.current.set(sig, Promise.resolve(had)); else styledLogsRef.current.delete(sig);
+    });
+    return saving;
+  };
+
+  // Where she is: the active closet, or during a trip the destination. Style
+  // Me and Home both read today's weather here; they read the home closet's
+  // all through a trip until 2026-12-26.
+  const [herePlace, setHerePlace] = useState(null);
   useEffect(() => {
-    fetchClosetForecast(activeCloset).then(forecast => {
-      if (!forecast) return;
-      // The forecast map is keyed by the closet's LOCAL dates — index it with
-      // the closet's "today", not NY's (NY rolls past midnight ~2-3h early
-      // for Arizona evenings).
-      const today = todayInTz(activeCloset.timezone);
+    let live = true;
+    const dest = activeTrip && closets.find(c => c.id === activeTrip.destination_closet_id);
+    if (!activeTrip || dest) { setHerePlace(dest || activeCloset); return; }
+    // A trip to a place with no closet (Vegas) is looked up by name; one that
+    // can't be found leaves the weather to her.
+    setHerePlace(null);
+    geocodeDestination(activeTrip.destination || activeTrip.destination_city)
+      .then(g => { if (live && g) setHerePlace({ ...g, id: `trip-${activeTrip.id}` }); });
+    return () => { live = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTrip?.id, activeTrip?.destination_closet_id, activeCloset.id, closets]);
+  const autoWeatherRef = useRef(null); // the chip the app filled in, not her
+
+  // ── Auto-populate today's weather from the forecast where she is.
+  // Weather stays editable — the user can override any chip at any time.
+  // Runs when the place changes, and only fills an empty Set or replaces the
+  // chip it filled in itself.
+  useEffect(() => {
+    if (!herePlace) {
+      // Somewhere the app can't place: home's forecast isn't this trip's.
+      const filled = autoWeatherRef.current;
+      autoWeatherRef.current = null;
+      if (filled) setWeather(prev => (prev.size === 1 && prev.has(filled) ? new Set() : prev));
+      return;
+    }
+    let live = true;
+    fetchClosetForecast(herePlace).then(forecast => {
+      if (!forecast || !live) return;
+      // The forecast map is keyed by the place's LOCAL dates — index it with
+      // its "today", not NY's (NY rolls past midnight ~2-3h early for
+      // Arizona evenings).
+      const today = todayInTz(herePlace.timezone);
       const bucket = forecast[today]?.bucket;
       const BUCKET_TO_CHIP = {
         "Hot":  "Hot (85°F+)",
@@ -695,10 +769,13 @@ export default function App() {
         "Cold": "Cold (below 40°F)",
       };
       const chip = BUCKET_TO_CHIP[bucket];
-      if (chip) setWeather(prev => prev.size === 0 ? new Set([chip]) : prev);
+      if (!chip) return;
+      const filled = autoWeatherRef.current;
+      autoWeatherRef.current = chip;
+      setWeather(prev => prev.size === 0 || (prev.size === 1 && prev.has(filled)) ? new Set([chip]) : prev);
     }).catch(() => { /* best-effort; weather stays "Any" on failure */ });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCloset.id]);
+    return () => { live = false; };
+  }, [herePlace]);
 
   // ── Persist allLooks to localStorage so anti-repeat history survives reloads
   useEffect(() => {
@@ -712,63 +789,39 @@ export default function App() {
     syncTimer.current = setTimeout(() => setSyncStatus("idle"), 3000);
   };
 
+  // ── Save the rows still flagged pending_sync, one after another
+  const syncPending = useCallback(async (ids, onEach) => {
+    let failed = 0, photoFailed = 0;
+    for (const [i, id] of ids.entries()) {
+      try { if ((await saveRow(id)).photoFailed) photoFailed++; }
+      catch (e) { console.warn("[Atelier] sync failed for", id, e); failed++; }
+      onEach?.(i + 1, ids.length, failed);
+    }
+    return { failed, photoFailed };
+  }, [saveRow]);
+
   // ── Pull from Supabase and merge — callable on mount AND as a manual retry
   const reloadFromSupabase = useCallback(() => {
     setSyncStatus("syncing");
     sb.fetchAll()
       .then(async sbItems => {
-        // Remove test placeholder items (t1-t10) that were never real wardrobe entries
-        const testIds = sbItems.filter(it => /^t\d+$/.test(it.id)).map(it => it.id);
-        if (testIds.length > 0) {
-          await Promise.all(testIds.map(id => sb.remove(id).catch(() => {})));
-          sbItems = sbItems.filter(it => !/^t\d+$/.test(it.id));
+        // The live list, not the localStorage copy: a photo still waiting to
+        // upload exists only in memory.
+        if (!sbItems?.length) {
+          // An empty server: everything on this device goes up.
+          commitItems(prev => prev.map(it => ({ ...it, pending_sync: true })));
+        } else {
+          commitItems(prev => mergeItems(sbItems, prev));
         }
-
-        const freshLocal = loadLocalItems();
-        if (!sbItems || sbItems.length === 0) {
-          if (freshLocal.length > 0) {
-            setItems(freshLocal);
-            migrateAndSync(freshLocal, setItems, flashSync);
-          } else {
-            setSyncStatus("idle");
-          }
-          return;
-        }
-        const merged = mergeItems(sbItems, freshLocal);
-        setItems(merged);
-        saveLocalItems(merged);
-
-        // Push up local-only NEW items still flagged pending_sync.
-        // Without this filter, an aggressive "sync everything local" would
-        // re-create items that another device legitimately deleted.
-        const sbIds = new Set(sbItems.map(it => it.id));
-        const pendingLocalOnly = freshLocal.filter(it => !sbIds.has(it.id) && it.pending_sync);
-        if (pendingLocalOnly.length > 0) {
-          migrateAndSync(pendingLocalOnly, setItems, flashSync);
-        }
-        // Push up EDITED items still flagged pending_sync — these exist on
-        // Supabase, but their latest edit never reached the server (network
-        // blip, tab closed mid-save). The merged copy already has the local
-        // values; retry the upsert here so other devices see them.
-        const pendingEdits = merged.filter(it => sbIds.has(it.id) && it.pending_sync);
-        for (const it of pendingEdits) {
-          sb.upsert(it).then(() => {
-            const cleared = loadLocalItems().map(x => x.id === it.id ? { ...x, pending_sync: false } : x);
-            saveLocalItems(cleared);
-            setItems(prev => prev.map(x => x.id === it.id ? { ...x, pending_sync: false } : x));
-          }).catch(err => console.warn("[Atelier] Retry edit-sync failed for", it.id, err));
-        }
-
-        // Migrate any base64 images in the merged set to Storage
-        const needsMigration = merged.filter(it => it.image?.startsWith("data:"));
-        if (needsMigration.length > 0) {
-          migrateImages(needsMigration, setItems, saveLocalItems);
-        }
-
-        flashSync("synced");
+        // New and edited pieces whose save never landed (a network blip, the
+        // app closed mid-save). Only flagged rows: pushing everything local
+        // would re-create pieces another device deleted.
+        const pending = itemsRef.current.filter(it => it.pending_sync).map(it => it.id);
+        const { failed, photoFailed } = await syncPending(pending);
+        flashSync(failed || photoFailed ? "error" : "synced");
       })
       .catch(() => setSyncStatus("error"));
-  }, []);
+  }, [commitItems, itemsRef, syncPending]);
 
   // ── On mount: ensure Storage bucket exists, pull from Supabase, merge with local
   // (initial items came from the lazy useState init above, no need to re-read).
@@ -815,7 +868,9 @@ export default function App() {
     // loved looks (elevation exemplars for the stylist), plus the fingerprint
     // refresh above. Logs + plans come through refreshWearData, the shared
     // fetch that also derives wear stats (stylist RESTING tag + Home metrics).
-    Promise.all([sb.fetchFavorites(), refreshWearData()]).then(([favs, { plans, logs }]) => {
+    Promise.all([sb.fetchFavorites(), refreshWearData()]).then(([favs, record]) => {
+      // null: the wear record could not be read. Everything else still loads.
+      const { plans, logs } = record || { plans: [], logs: [] };
       setFavorites(favs || []);
 
       // The 3-day anti-repeat is read at each Style Me tap from the record
@@ -891,12 +946,6 @@ export default function App() {
     reloadFromSupabase();
   }, [reloadFromSupabase, refreshWearData]);
 
-  // ── Persist to both localStorage and Supabase
-  const persistItems = useCallback((updated) => {
-    saveLocalItems(updated);
-    setItems(updated);
-  }, []);
-
   // ── Sets metadata helpers ──
   const updateSetMeta = useCallback((setId, data) => {
     setSetsMeta(prev => {
@@ -915,12 +964,11 @@ export default function App() {
       sb.deleteSet(setId).catch(() => {});
       return next;
     });
-    // Unlink all items from this set
-    const updated = items.map(it => it.set_id === setId ? { ...it, set_id: null, is_separable: false } : it);
-    persistItems(updated);
-    updated.filter(it => it.set_id === null && items.find(o => o.id === it.id)?.set_id === setId)
-      .forEach(it => sb.upsert(it).catch(() => {}));
-  }, [items, persistItems]);
+    // Unlink every piece in the set, then save each one.
+    const members = itemsRef.current.filter(it => it.set_id === setId).map(it => it.id);
+    commitItems(prev => prev.map(it => it.set_id === setId ? { ...it, set_id: null, is_separable: false, pending_sync: true } : it));
+    syncPending(members).then(({ failed }) => { if (failed) flashSync("error"); });
+  }, [commitItems, itemsRef, syncPending]);
 
   const addItems = useCallback(async (newItems) => {
     // Mark every new item pending_sync until Supabase confirms it. The merge
@@ -930,52 +978,27 @@ export default function App() {
     // New items land in the ACTIVE closet unless they already carry one
     // (e.g. server rows re-added by the Settings recovery flow).
     const pendingNew = newItems.map(it => ({ ...it, closet_id: it.closet_id || activeCloset.id, pending_sync: true }));
-    const optimistic = [...items, ...pendingNew];
-    setItems(optimistic);
-    saveLocalItems(optimistic);
+    commitItems(prev => [...prev, ...pendingNew]);
     flashSync("syncing");
 
     const BATCH = 5;
-    const saved = [...items];
-    let failedImages = [];
+    const failedImages = [];
     let anyFailed = false;
-
     for (let i = 0; i < pendingNew.length; i += BATCH) {
-      const batch = pendingNew.slice(i, i + BATCH);
-      await Promise.all(batch.map(async (item) => {
+      await Promise.all(pendingNew.slice(i, i + BATCH).map(async (item) => {
         try {
-          let toSave = item;
-          if (item.image?.startsWith("data:")) {
-            try {
-              const url = await sb.uploadImage(item.id, item.image);
-              toSave = { ...item, image: url };
-            } catch (imgErr) {
-              console.error("Image upload failed for", item.name, imgErr);
-              failedImages.push(item.name);
-              // Keep base64 in localStorage so it survives reload and can be retried
-              toSave = item;
-            }
-          }
-          await sb.upsert(toSave);
-          // Upsert confirmed — strip the pending flag so future merges treat
-          // the item as "lives in Supabase" rather than "local-only retry".
-          const { pending_sync, ...confirmed } = toSave;
-          void pending_sync;
-          saved.push(confirmed);
-          setItems(prev => prev.map(it => it.id === toSave.id ? confirmed : it));
-        } catch(e) {
+          if ((await saveRow(item.id)).photoFailed) failedImages.push(item.name);
+        } catch (e) {
           console.error("Failed to save item to Supabase:", item.name, e);
-          saved.push(item); // keep pending_sync: true; retry on next reload
-          anyFailed = true;
+          anyFailed = true; // stays pending_sync; retried on the next reload
         }
       }));
       if (i + BATCH < pendingNew.length) await new Promise(r => setTimeout(r, 300));
     }
 
-    saveLocalItems(saved);
     if (failedImages.length > 0) {
       flashSync("error");
-      setTimeout(() => alert(`⚠️ Photos failed to upload for ${failedImages.length} item(s):\n\n${failedImages.join("\n")}\n\nThe items were saved but without photos. Go to Settings → Force Sync to retry, or re-upload photos by editing each item.`), 300);
+      setTimeout(() => alert(`⚠️ Photos failed to upload for ${failedImages.length} item(s):\n\n${failedImages.join("\n")}\n\nThe pieces were saved without them. Before you close the app, go to Settings → Force Sync to try again. After that, add the photo again by editing the piece.`), 300);
     } else {
       anyFailed ? flashSync("error") : flashSync("synced");
     }
@@ -991,60 +1014,38 @@ export default function App() {
       const { invalidateLearning } = await import("./features/stylist/learning.js");
       invalidateLearning();
     }).catch(() => {});
-  }, [items, activeCloset.id]);
+  }, [commitItems, saveRow, activeCloset.id]);
 
   // Returns { ok, error, imageUploadFailed }. Callers can choose to await and
   // surface failure to the user (the EditItemView keeps the form open on
   // failure so unsynced edits aren't lost). Edits are tagged pending_sync so
   // mergeItems retains the local copy across reloads until the upsert lands.
   const updateItem = useCallback(async (id, fields) => {
-    let resolvedFields = { ...fields };
-    let imageUploadFailed = false;
-    if (fields.image?.startsWith("data:")) {
-      try {
-        const url = await sb.uploadImage(id, fields.image);
-        resolvedFields = { ...fields, image: url };
-      } catch (imgErr) {
-        console.error("Image upload failed during edit:", imgErr);
-        imageUploadFailed = true;
-      }
-    }
+    const before = itemsRef.current.find(it => it.id === id);
+    if (!before) return { ok: false, error: "This piece is no longer in your closet." };
     // Tag as pending so a refresh mid-sync doesn't wipe the change.
-    const pendingUpdate = items.map(it => it.id === id ? {...it, ...resolvedFields, pending_sync: true} : it);
-    persistItems(pendingUpdate);
-    // Image replaced → invalidate the derived server thumbnail so every device
-    // rebuilds it from the new image (a stale thumb otherwise outlives the
-    // swap forever; Thumb.jsx falls back to the full image on the 404).
-    const prevItem = items.find(it => it.id === id);
-    if (resolvedFields.image && prevItem?.image && resolvedFields.image !== prevItem.image) {
-      sb.removeThumb(id).catch(() => {});
-      // Belt-and-braces: also drop this device's "thumb exists" memory. If the
-      // DELETE above fails, the derived thumb URL still 200s with stale bytes
-      // (no onError), so the local forget is the only reliable invalidation.
-      forgetThumb(id);
-    }
+    commitItems(prev => patchItem(prev, id, { ...fields, pending_sync: true }));
     flashSync("syncing");
     try {
-      const item = pendingUpdate.find(it => it.id === id);
-      await sb.upsert(item);
-      // Clear the flag now that Supabase has the change.
-      const cleared = pendingUpdate.map(it => it.id === id ? {...it, pending_sync: false} : it);
-      persistItems(cleared);
-      if (imageUploadFailed) {
+      const { image, photoFailed } = await saveRow(id);
+      if (photoFailed) {
         flashSync("error");
-        alert("⚠️ Your changes were saved, but the photo failed to upload. The photo is stored locally — try editing the item again or use Settings → Force Sync.");
+        alert("⚠️ Your changes were saved, but the photo failed to upload. Before you close the app, go to Settings → Force Sync to try it again.");
         return { ok: false, error: "Photo upload failed (text changes saved).", imageUploadFailed: true };
       }
+      // A photo the caller uploaded itself (the re-cut drip). One uploaded by
+      // the save drops its thumb there, so a Force Sync retry does too.
+      if (fields.image && !fields.image.startsWith("data:") && before.image && image !== before.image) await dropThumb(id);
       flashSync("synced");
       return { ok: true };
     } catch(e) {
       console.error("Failed to update item in Supabase:", e);
       flashSync("error");
-      // Leave pending_sync: true on the local row so mergeItems + the
-      // reloadFromSupabase retry path can recover it on the next reload.
+      // The row stays pending_sync, so mergeItems keeps it and the next
+      // reload sends it again.
       return { ok: false, error: e.message || "Couldn't save to cloud — your edit is kept locally and will retry on next reload." };
     }
-  }, [items, persistItems]);
+  }, [commitItems, itemsRef, saveRow]);
 
   // Background cutout re-cut: once per session, a few seconds after the closet
   // has settled, quietly re-crop a handful of items whose transparent padding
@@ -1054,12 +1055,15 @@ export default function App() {
   useEffect(() => {
     if (recutRan.current || !items?.length) return;
     if (!items.some(it => it.image && it.is_recut !== true)) return;
-    recutRan.current = true;
+    // Marked as run when it RUNS: the server's list replaces the cached one
+    // inside these eight seconds, and a flag set up front made that restart
+    // cancel the run for the whole session.
     const t = setTimeout(() => {
-      runRecutDrip({ items, updateItem, limit: 12 }).catch(() => {});
+      recutRan.current = true;
+      runRecutDrip({ items: itemsRef.current, updateItem, limit: 12 }).catch(() => {});
     }, 8000);
     return () => clearTimeout(t);
-  }, [items, updateItem]);
+  }, [items, itemsRef, updateItem]);
 
   // Background thumbnail pre-warm: the Style Me contact sheets draw every
   // sampled piece as a 90 px thumb (utils/contact-sheet.js). Those thumbs now
@@ -1107,56 +1111,23 @@ export default function App() {
     // Items get pending_sync: true on add or edit and have the flag cleared
     // once Supabase confirms. Walking the whole closet was wasteful — a
     // 393-item wardrobe took ~60s to re-upload every photo on every sync.
-    const toSync = items.filter(it => it.pending_sync === true);
+    const toSync = itemsRef.current.filter(it => it.pending_sync === true).map(it => it.id);
+    const skipped = itemsRef.current.length - toSync.length;
     if (toSync.length === 0) {
       flashSync("synced");
-      return { done: 0, failed: 0, skipped: items.length, nothingToSync: true };
+      return { done: 0, failed: 0, skipped, nothingToSync: true };
     }
     flashSync("syncing");
-    let done = 0, failed = 0, imgFailed = 0;
-    const updated = [...items];
-    // Index for in-place replacement (toSync items may not be at the same
-    // indices as the working `updated` array).
-    const indexById = new Map(updated.map((it, i) => [it.id, i]));
-    for (let i = 0; i < toSync.length; i++) {
-      const item = toSync[i];
-      try {
-        let toSave = item;
-        if (item.image?.startsWith("data:")) {
-          try {
-            const url = await sb.uploadImage(item.id, item.image);
-            toSave = { ...item, image: url };
-            const idx = indexById.get(toSave.id);
-            if (idx != null) updated[idx] = toSave;
-            setItems(prev => prev.map(it => it.id === toSave.id ? toSave : it));
-          } catch (imgErr) {
-            console.error("Force sync image upload failed for", item.name, imgErr);
-            imgFailed++;
-          }
-        }
-        await sb.upsert(toSave);
-        // Clear the pending flag now that Supabase has it.
-        const cleared = { ...toSave, pending_sync: false };
-        const idx = indexById.get(cleared.id);
-        if (idx != null) updated[idx] = cleared;
-        setItems(prev => prev.map(it => it.id === cleared.id ? cleared : it));
-        done++;
-      } catch { failed++; }
-      if (onProgress) onProgress(i + 1, toSync.length, failed);
-      await new Promise(r => setTimeout(r, 150));
+    const { failed, photoFailed } = await syncPending(toSync, onProgress);
+    failed || photoFailed ? flashSync("error") : flashSync("synced");
+    if (photoFailed > 0) {
+      setTimeout(() => alert(`⚠️ ${photoFailed} photo(s) failed to upload. The pieces were saved; try Force Sync again before you close the app, or add the photo again by editing the piece.`), 300);
     }
-    saveLocalItems(updated);
-    const anyProblems = failed > 0 || imgFailed > 0;
-    anyProblems ? flashSync("error") : flashSync("synced");
-    if (imgFailed > 0) {
-      setTimeout(() => alert(`⚠️ ${imgFailed} photo(s) failed to upload to cloud storage. Item data was saved but those photos are only stored locally.`), 300);
-    }
-    return { done, failed, skipped: items.length - toSync.length };
-  }, [items]);
+    return { done: toSync.length - failed, failed, skipped };
+  }, [itemsRef, syncPending]);
 
   const deleteItem = useCallback(async (id) => {
-    const updated = items.filter(it => it.id !== id);
-    persistItems(updated);
+    commitItems(prev => prev.filter(it => it.id !== id));
     flashSync("syncing");
     try {
       await sb.remove(id);
@@ -1167,7 +1138,7 @@ export default function App() {
       sb.removeImage(id).catch(() => {}); // best-effort Storage cleanup
       flashSync("synced");
     } catch { flashSync("error"); }
-  }, [items, persistItems]);
+  }, [commitItems]);
 
   // ── Bulk "move to closet" (Phase A §6) ──
   const toggleSelected = useCallback((id) => {
@@ -1184,10 +1155,9 @@ export default function App() {
     const prevClosetById = new Map(
       items.filter(it => idSet.has(it.id)).map(it => [it.id, it.closet_id || null]),
     );
-    const moved = items.map(it => idSet.has(it.id) ? { ...it, closet_id: closetId } : it);
     setMoveBusy(true);
     // Optimistic: the rows leave the active closet's grid immediately.
-    persistItems(moved);
+    commitItems(prev => prev.map(it => idSet.has(it.id) ? { ...it, closet_id: closetId } : it));
     flashSync("syncing");
     try {
       await sb.setClosetBulk(ids, closetId);
@@ -1196,18 +1166,14 @@ export default function App() {
       flashSync("synced");
     } catch (e) {
       console.error("Bulk closet move failed:", e);
-      setItems(prev => {
-        const reverted = prev.map(it =>
-          prevClosetById.has(it.id) ? { ...it, closet_id: prevClosetById.get(it.id) } : it);
-        saveLocalItems(reverted);
-        return reverted;
-      });
+      commitItems(prev => prev.map(it =>
+        prevClosetById.has(it.id) ? { ...it, closet_id: prevClosetById.get(it.id) } : it));
       flashSync("error");
       alert("⚠️ Couldn't move those items to the other closet — check your connection and try again.");
     } finally {
       setMoveBusy(false);
     }
-  }, [selectedIds, moveBusy, items, persistItems]);
+  }, [selectedIds, moveBusy, items, commitItems]);
 
   // File one formality across every selected piece. Same shape as the
   // closet move: optimistic, one PATCH, revert JUST the column on failure.
@@ -1219,9 +1185,8 @@ export default function App() {
     if (ids.length === 0 || moveBusy || value == null) return;
     const idSet = new Set(ids);
     const prevById = new Map(items.filter(it => idSet.has(it.id)).map(it => [it.id, formalityFiled(it)]));
-    const filed = items.map(it => idSet.has(it.id) ? { ...it, formality: value } : it);
     setMoveBusy(true);
-    persistItems(filed);
+    commitItems(prev => prev.map(it => idSet.has(it.id) ? { ...it, formality: value } : it));
     flashSync("syncing");
     try {
       await sb.patchItems(ids, { formality: value }, "Bulk formality");
@@ -1229,17 +1194,13 @@ export default function App() {
       flashSync("synced");
     } catch (e) {
       console.error("Bulk formality failed:", e);
-      setItems(prev => {
-        const reverted = prev.map(it => prevById.has(it.id) ? { ...it, formality: prevById.get(it.id) } : it);
-        saveLocalItems(reverted);
-        return reverted;
-      });
+      commitItems(prev => prev.map(it => prevById.has(it.id) ? { ...it, formality: prevById.get(it.id) } : it));
       flashSync("error");
       alert("⚠️ Couldn't file those pieces — check your connection and try again.");
     } finally {
       setMoveBusy(false);
     }
-  }, [selectedIds, moveBusy, items, persistItems]);
+  }, [selectedIds, moveBusy, items, commitItems]);
 
   // Pre-fill the Style Me request with a phrasing the sampler / validator
   // can recognize, then jump to the panel. Used by ItemCard's spark button.
@@ -2106,7 +2067,7 @@ export default function App() {
           <HomeView
             items={available}
             wardrobe={wardrobe}
-            activeCloset={activeCloset}
+            herePlace={herePlace}
             favorites={favorites}
             apiKey={apiKey}
             plans={wearData.plans}
@@ -2497,6 +2458,7 @@ export default function App() {
       {/* ── LOOKS ── */}
       {view === "style" && manualBuilderOpen && (
         <SilhouetteBuilder
+          wardrobe={wardrobe}
           builderPool={builderPool}
           setsMeta={setsMeta}
           apiKey={apiKey}
@@ -2544,15 +2506,8 @@ export default function App() {
             setFavorites(prev => [...(Array.isArray(result) ? result : [result]), ...prev]);
           }}
           onSchedule={async (plan) => {
-            // A planner/trip day stores its looks in the `outfits` JSONB array;
-            // the calendar grid reads the legacy top-level `items` mirror.
-            // Supabase's merge-duplicates upsert only writes the columns we
-            // send, so a bare savePlan({date, items}) updates `items` but
-            // leaves a STALE `outfits[]` behind — which made trip days keep
-            // showing the previously generated look (read from outfits[]) even
-            // though the calendar (read from items) updated. So we ALWAYS
-            // reconcile against the existing row's outfits[] and write a
-            // consistent payload, updating just the target outfit slot.
+            // The row is written whole, so the day's other looks are read first
+            // and carried; only the look being edited changes.
             try {
               const rows = await fetchPlansBetween(plan.date, plan.date);
               const existing = (Array.isArray(rows) && rows[0]) || null;
@@ -2596,7 +2551,14 @@ export default function App() {
                 recordLookEdits(current[idx].items, plan.items || [], current[idx].occasion || plan.occasion || null, plan.weather || null);
               }
               const isTrip = editingPlan?.tripOutfitIdx != null || existing?.source === "trip";
-              const merged = planRowOver(existing, {
+              // Opened from the day's own row, the builder showed her its note
+              // and weather, so what she saved replaces them (an emptied note
+              // included). Any other build only fills what the day lacks.
+              const openedFromRow = editingPlan?.iso === plan.date && !!editingPlan.plan?.id;
+              const base = existing && openedFromRow
+                ? { ...existing, notes: plan.notes ?? null, weather: plan.weather ?? null }
+                : existing;
+              const merged = planRowOver(base, {
                 date: plan.date,
                 outfits,
                 source: (isTrip ? "trip" : plan.source) || "planner",
@@ -2721,10 +2683,10 @@ export default function App() {
                 // pieces is hearted, not saved twice.
                 try {
                   const sig = sigOf(itemIds);
-                  let log = (wearData.logs || []).find(l => sigOf(l.garment_ids) === sig);
+                  let log = await styledLogsRef.current.get(sig)?.catch(() => null)
+                    || (wearData.logs || []).find(l => sigOf(l.garment_ids) === sig);
                   if (!log) {
-                    const result = await sb.saveOutfitLog({
-                      source: "style_me",
+                    log = await saveStyledLook({
                       garment_ids: itemIds,
                       occasion: lk.occasion || occasion,
                       weather: lk.weather || null,
@@ -2732,7 +2694,6 @@ export default function App() {
                       layout_data: Array.isArray(lk.layout_data) ? lk.layout_data : null,
                       collage_url: JSON.stringify({ mood: lk.mood, styling: lk.styling || lk.why }),
                     });
-                    log = Array.isArray(result) ? result[0] : result;
                     refreshWearData();
                   }
                   if (log?.id && !isFav("outfit", log.id)) await toggleFav("outfit", log.id);
@@ -2742,14 +2703,10 @@ export default function App() {
                 }
               }}
               onSaveLook={async (log) => {
-                // Provenance (migration 0036): a look Style Me generated,
-                // as opposed to one she built herself in the builder.
-                await sb.saveOutfitLog({ source: "style_me", ...log });
-                const dateWorn = log.date_worn;
-                const ids = log.garment_ids || [];
+                await saveStyledLook(log);
                 // A wear is counted from the record (applyWearStats), never
                 // written to the piece: the stored copy drifted (2026-12-08).
-                if (dateWorn) refreshWearData();
+                refreshWearData();
                 flashSync("synced");
               }}
               onStyleItem={(it) => {
@@ -2837,7 +2794,7 @@ export default function App() {
               setManualBuilderOpen(true);
               setView("style");
             }}
-            onBuildDay={(iso, existingIds, tripOutfitIdx = null, newOutfitLabel = null, poolIds = null, lookOccasions = null) => {
+            onBuildDay={(iso, existingIds, tripOutfitIdx = null, newOutfitLabel = null, poolIds = null, lookOccasions = null, day = null) => {
               // tripOutfitIdx is set when Build is opened from a specific
               // outfit on a trip-detail day. We carry it through editingPlan
               // so the save path can update outfits[idx] in the JSONB array
@@ -2850,8 +2807,9 @@ export default function App() {
               // suitcase ∪ the look's own pieces, or home on a first/last
               // Travel Day. Not widened by the active closet — see builderPool.
               // lookOccasions: the edited look's own occasion tags, so the
-              // builder opens on them rather than the day's.
-              setEditingPlan({ iso, plan: { date: iso, items: existingIds }, tripOutfitIdx, newOutfitLabel, poolIds, lookOccasions });
+              // builder opens on them rather than the day's. `day` carries the
+              // day's weather and the look's arrangement, so a save keeps both.
+              setEditingPlan({ iso, plan: { date: iso, items: existingIds, ...(day || {}) }, tripOutfitIdx, newOutfitLabel, poolIds, lookOccasions });
               setBuilderReturnView(viewRef.current);
               setManualBuilderOpen(true);
               setView("style");
@@ -2874,7 +2832,7 @@ export default function App() {
           focusLookId={savedFocusLook}
           onFocusLookConsumed={() => setSavedFocusLook(null)}
           onEditItem={(item) => { setEditItem(item); setEditReturnView(viewRef.current); setView("edit"); }}
-          onDeleteLog={async (id) => { await sb.deleteOutfitLog(id); }}
+          onDeleteLog={async (id) => { await sb.deleteOutfitLog(id); styledLogsRef.current.clear(); }}
           onUnlog={async (log) => {
             // F6 — decrement wear counts when unlogging. Callers pass the
             // full log object so we don't have to refetch the entire table
@@ -2921,7 +2879,13 @@ export default function App() {
             // user opened an existing saved look via the Edit affordance.
             if (log.editing_log_id) {
               const { editing_log_id, ...patch } = log;
+              const before = (wearData.logs || []).find(l => l.id === editing_log_id);
               const result = await sb.updateOutfitLog(editing_log_id, patch);
+              if (before?.date_worn) {
+                await repinWorn({ date: before.date_worn, beforeIds: before.garment_ids || [], look: patch })
+                  .catch(e => console.warn("[Atelier] planner day not updated:", e?.message));
+              }
+              refreshWearData();
               return Array.isArray(result) ? result[0] : result;
             }
             const result = await sb.saveOutfitLog(log);
@@ -3018,7 +2982,7 @@ export default function App() {
           onBack={() => setView("home")}
           onEditItem={(item) => { setEditItem(item); setEditReturnView("profile"); setView("edit"); }}
           onNavigate={setView}
-          onLineWritten={(id, line) => setItems(prev => prev.map(it => it.id === id ? { ...it, stylist_line: line } : it))}
+          onLineWritten={(id, line) => commitItems(prev => patchItem(prev, id, { stylist_line: line }))}
         />
       )}
 
@@ -3049,7 +3013,7 @@ export default function App() {
           items={wardrobe}
           apiKey={apiKey}
           onBack={() => setView("home")}
-          onEnriched={(id, vd) => setItems(prev => prev.map(it => it.id === id ? { ...it, vision_data: vd } : it))}
+          onEnriched={(id, vd) => commitItems(prev => patchItem(prev, id, { vision_data: vd }))}
         />
       )}
       </ErrorBoundary>

@@ -17,8 +17,9 @@ import { s } from "../../ui/styles.js";
 import { sb } from "../../lib/supabase.js";
 import { loadStylePrefs, saveStylePrefs, loadAboutMe, saveAboutMe } from "../../utils/storage.js";
 import { generateStyleFingerprint } from "../stylist/styleFingerprint.js";
+import { useSettingCopy } from "../../lib/settingCopy.js";
 import {
-  loadStandingPreferences, saveStandingPreferences, loadChatLessons, saveChatLessons,
+  loadStandingPreferences, saveStandingPreferences, loadChatLessons, saveChatLessons, STYLE_NOTES_KEY, CHAT_LESSONS_KEY,
 } from "../stylist/learning.js";
 import { loadTrendBrief, generateTrendBrief, trendBriefIsStale, briefIsVerified } from "../stylist/trendBrief.js";
 import { getSleeveType, pieceKindLine } from "../../utils/item-helpers.js";
@@ -80,23 +81,15 @@ export default function StyleProfileView({
   // How I wear things (standing preferences) + what she has told her stylist
   // in conversation (chat lessons). Both cross-device (user_settings) and both
   // read by EVERY AI surface as preferences, never rules (owner, 2026-09-10).
-  const [standing, setStanding] = useState([]);
-  const [lessons, setLessons] = useState([]);
+  const [standing, updateStanding, { problem: standingProblem }] = useSettingCopy({ key: STYLE_NOTES_KEY, load: loadStandingPreferences, save: saveStandingPreferences, initial: [], what: "preferences" });
+  const [lessons, updateLessons, { problem: lessonsProblem }] = useSettingCopy({ key: CHAT_LESSONS_KEY, load: loadChatLessons, save: saveChatLessons, initial: [], what: "list" });
   const [newStanding, setNewStanding] = useState("");
-  useEffect(() => {
-    let alive = true;
-    loadStandingPreferences().then(list => { if (alive) setStanding(list); }).catch(() => {});
-    loadChatLessons().then(list => { if (alive) setLessons(list); }).catch(() => {});
-    return () => { alive = false; };
-  }, []);
-  const updateStanding = (list) => { setStanding(list); saveStandingPreferences(list).catch(() => {}); };
   const addStanding = () => {
     const v = newStanding.trim();
     if (!v) return;
-    updateStanding([...standing, v]);
+    updateStanding(cur => [...cur, v]);
     setNewStanding("");
   };
-  const updateLessons = (list) => { setLessons(list); saveChatLessons(list).catch(() => {}); };
 
   // What reads current this season — the researched trend brief
   // (features/stylist/trendBrief.js). Refreshes itself on app load when the
@@ -218,11 +211,11 @@ export default function StyleProfileView({
     setFpRunning(true); setFpError("");
     try {
       const [logs, plans, edits] = await Promise.all([
-        sb.fetchOutfitLogs().catch(() => []),
-        fetchAllPlans().catch(() => []),
+        sb.fetchOutfitLogs(),
+        fetchAllPlans(),
         sb.fetchLookEdits().catch(() => []),
       ]);
-      const fp = await generateStyleFingerprint({ items, logs, plans, edits, lessons, apiKey });
+      const fp = await generateStyleFingerprint({ items: wardrobe.length ? wardrobe : items, logs, plans, edits, lessons, apiKey });
       await sb.saveStyleFingerprint(fp);
       setStyleFingerprint?.(fp);
     } catch (e) {
@@ -338,10 +331,11 @@ export default function StyleProfileView({
         <p style={s.settingsSub}>
           Your standing preferences, in your own words. Every stylist surface — Style Me, the builder chat, Evaluate look, trips — reads these as preferences, never rules: a look that departs from one has to earn it. Synced across your devices.
         </p>
+        {standingProblem && <p style={s.err}>{standingProblem}</p>}
         {standing.map((line, i) => (
           <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 6 }}>
             <span style={{ flex: 1, fontSize: 12, color: "var(--color-text)", lineHeight: 1.45 }}>{line}</span>
-            <button onClick={() => updateStanding(standing.filter((_, idx) => idx !== i))}
+            <button onClick={() => updateStanding(cur => cur.filter(l => l !== line))}
               style={{ background: "none", border: "none", color: "var(--color-border-muted)", cursor: "pointer", fontSize: 13 }}>✕</button>
           </div>
         ))}
@@ -359,6 +353,7 @@ export default function StyleProfileView({
         <p style={s.settingsSub}>
           Preferences the app picked up from what you told your stylist in the builder. They shape every look from then on. Remove anything it got wrong.
         </p>
+        {lessonsProblem && <p style={s.err}>{lessonsProblem}</p>}
         {lessons.length === 0 ? (
           <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>Nothing yet — say what you like and don't like in the builder chat, and it lands here.</div>
         ) : lessons.slice().reverse().map((line, ri) => {
@@ -366,7 +361,7 @@ export default function StyleProfileView({
           return (
             <div key={i} style={{ display: "flex", alignItems: "flex-start", gap: 8, marginBottom: 6 }}>
               <span style={{ flex: 1, fontSize: 12, color: "var(--color-text)", lineHeight: 1.45 }}>{line}</span>
-              <button onClick={() => updateLessons(lessons.filter((_, idx) => idx !== i))}
+              <button onClick={() => updateLessons(cur => cur.filter(l => l !== line))}
                 style={{ background: "none", border: "none", color: "var(--color-border-muted)", cursor: "pointer", fontSize: 13 }}>✕</button>
             </div>
           );

@@ -222,6 +222,9 @@ export default function SilhouetteBuilder({
   // after the pool-vocabulary rename touched two call sites and not this
   // signature. scripts/prop-contract.test.mjs now fails on that mismatch.
   builderPool,
+  // Everything she owns: her loved looks and edits read against it, so they
+  // still mean something from the other closet. Never offered.
+  wardrobe,
   setsMeta = {},
   onSave,
   onFavoriteLook,
@@ -684,7 +687,7 @@ export default function SilhouetteBuilder({
 
       const occList = asArray(occasions);
       const wxList  = asArray(weathers);
-      const primaryOccasion = occList[0] || "Work";
+      const primaryOccasion = occList[0] || null;
       const primaryWeather  = wxList[0]  || null;
 
       if (saveMode === "schedule") {
@@ -792,6 +795,7 @@ export default function SilhouetteBuilder({
         messages: next,
         previousIds: hadReply ? lastReplyIdsRef.current : null,
         assembledItems: pickedItems.map(p => p.item),
+        wardrobe,
         available: builderPool,
         emptySlots,
         // The builder chips ARE the brief — the stylist should never ask
@@ -929,7 +933,7 @@ export default function SilhouetteBuilder({
       : initialLook?.stylist_read
         ? { source: "styleme", text: initialLook.stylist_read, ids: initialLook.garment_ids || [] }
         : null;
-    const brief = { occasions: asArray(occasions), weathers: asArray(weathers), available: builderPool, origin };
+    const brief = { occasions: asArray(occasions), weathers: asArray(weathers), wardrobe, available: builderPool, origin };
     const fp = evalFingerprint({ canvasIds, occasions: brief.occasions, weathers: brief.weathers, origin, available: builderPool || [] });
     const remembered = fresh ? null : recallEval(fp);
     startRun(RUN_KEYS.builderEvaluate, async () => {
@@ -938,7 +942,7 @@ export default function SilhouetteBuilder({
       const result = { evaluation, canvasIds, canvasKey: [...canvasIds].sort().join("|"), occasions: brief.occasions, weathers: brief.weathers, readAt: Date.now() };
       rememberEval(fp, result);
       return result;
-    });
+    }, { about: fp });
   }
 
   return (
@@ -1067,13 +1071,15 @@ export default function SilhouetteBuilder({
                 : null;
               if (!activeItem) return null;
               const slotLabel = SLOTS.find(s => s.key === activeItem.slot)?.label || activeItem.slot.toUpperCase();
-              const allKeys = pickedItems.map(p => posKey(p.slot, p.item.id));
+              const defaults = new Map(pickedItems.map(p => [posKey(p.slot, p.item.id), defaultZ(p.slot, p.item)]));
+              const allKeys = [...defaults.keys()];
+              const zOf = (k) => zOrders[k] ?? defaults.get(k);
               return (
                 <>
                   <span style={{ fontSize: 10, color: PALETTE.muted, letterSpacing: "0.08em" }}>{slotLabel}:</span>
                   <button
                     onClick={() => {
-                      const max = Math.max(...allKeys.map(k => zOrders[k] ?? 3));
+                      const max = Math.max(...allKeys.map(k => zOf(k)));
                       setZOrders(prev => ({ ...prev, [activeCanvasKey]: max + 1 }));
                     }}
                     style={{ background: "none", border: `1px solid ${PALETTE.line}`, borderRadius: 12, padding: "3px 9px", fontSize: 10, color: PALETTE.soft, cursor: "pointer", letterSpacing: "0.04em" }}>
@@ -1081,7 +1087,7 @@ export default function SilhouetteBuilder({
                   </button>
                   <button
                     onClick={() => {
-                      const min = Math.min(...allKeys.map(k => zOrders[k] ?? 3));
+                      const min = Math.min(...allKeys.map(k => zOf(k)));
                       setZOrders(prev => ({ ...prev, [activeCanvasKey]: min - 1 }));
                     }}
                     style={{ background: "none", border: `1px solid ${PALETTE.line}`, borderRadius: 12, padding: "3px 9px", fontSize: 10, color: PALETTE.soft, cursor: "pointer", letterSpacing: "0.04em" }}>
@@ -1369,8 +1375,8 @@ export default function SilhouetteBuilder({
           style={{ flex: 1, padding: 12, background: "transparent", border: `1px solid ${PALETTE.ink}`, borderRadius: 6, color: PALETTE.ink, fontSize: 12, letterSpacing: "0.08em", cursor: "pointer" }}>
           {evaluating ? "Evaluating…" : "✦ Evaluate look"}
         </button>
-        <button onClick={handleSave} disabled={saving || pickedItems.length < 2}
-          style={{ flex: 1, padding: 12, background: PALETTE.ink, color: PALETTE.bg, border: "none", borderRadius: 6, fontSize: 12, letterSpacing: "0.08em", cursor: "pointer", opacity: saving || pickedItems.length < 2 ? 0.5 : 1 }}>
+        <button onClick={handleSave} disabled={saving || !!saved || pickedItems.length < 2}
+          style={{ flex: 1, padding: 12, background: PALETTE.ink, color: PALETTE.bg, border: "none", borderRadius: 6, fontSize: 12, letterSpacing: "0.08em", cursor: "pointer", opacity: saving || saved || pickedItems.length < 2 ? 0.5 : 1 }}>
           {saving ? "Saving…" : saveMode === "favorite" ? "Save & Favorite" : isFutureSchedule ? "Schedule" : "Save"}
         </button>
       </div>

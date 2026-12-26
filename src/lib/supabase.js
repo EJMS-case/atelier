@@ -368,7 +368,7 @@ export const sb = {
     ]);
     if (!slimRes.ok) {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/outfit_logs?select=*&${order}`, { headers: sbHeaders() });
-      if (!res.ok) return [];
+      if (!res.ok) throw new Error(`Couldn't read your saved looks (${res.status})`);
       return res.json();
     }
     const rows = await slimRes.json();
@@ -461,15 +461,22 @@ export const sb = {
     });
     if (!res.ok) throw new Error(`Save stylist line failed (${res.status})`);
   },
+  // Every photo's item id, paged. A row with no `id` is a folder (`thumbs`,
+  // `inspiration`), not a photo.
   async listStorageImages() {
-    const res = await fetch(`${SUPABASE_URL}/storage/v1/object/list/wardrobe-images`, {
-      method: "POST",
-      headers: { ...storageHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ prefix: "", limit: 500, offset: 0 }),
-    });
-    if (!res.ok) return [];
-    const data = await res.json();
-    return data.map(f => f.name).filter(Boolean);
+    const names = [];
+    for (let offset = 0; offset < 10000; offset += 1000) {
+      const res = await fetch(`${SUPABASE_URL}/storage/v1/object/list/${BUCKET}`, {
+        method: "POST",
+        headers: { ...storageHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ prefix: "", limit: 1000, offset }),
+      });
+      if (!res.ok) throw new Error(`Photo list failed (HTTP ${res.status})`);
+      const rows = await res.json();
+      names.push(...(rows || []).filter(r => r?.id && r.name).map(r => r.name));
+      if (!rows || rows.length < 1000) break;
+    }
+    return names;
   },
 
   // ── User Settings ──
@@ -573,19 +580,38 @@ export const sb = {
   // the phone must shape the desktop's stylist too (localStorage prefs never
   // did, and she noticed). Mount reads ride the settings batch above; both
   // soft-fail to null so the caller can fall back to seeds / an empty list.
+  //
+  // A read that FAILED also returns null, which looks exactly like "no row".
+  // Every list below is loaded, changed and saved whole, so saving after a
+  // failed read would replace hers with one entry. The key is remembered as
+  // unread and its save is refused (resolves false) until a read succeeds;
+  // `replaces: true` is for a value that never builds on the stored one.
+  _unread: new Set(),
+  settingUnread(key) { return this._unread.has(key); },
   async getSettingJson(key) {
     try {
       const hit = await this._settingsRow(key);
-      if (hit) return hit.raw ? JSON.parse(hit.raw) : null;
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings?key=eq.${encodeURIComponent(key)}&select=value`, {
-        headers: sbHeaders(),
-      });
-      if (!res.ok) return null;
-      const rows = await res.json();
-      return rows?.[0]?.value ? JSON.parse(rows[0].value) : null;
-    } catch { return null; }
+      let raw = hit?.raw ?? null;
+      if (!hit) {
+        const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings?key=eq.${encodeURIComponent(key)}&select=value`, {
+          headers: sbHeaders(),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        raw = (await res.json())?.[0]?.value ?? null;
+      }
+      this._unread.delete(key);
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) {
+      this._unread.add(key);
+      console.warn(`[sb] ${key} could not be read:`, e?.message);
+      return null;
+    }
   },
-  async saveSettingJson(key, value) {
+  async saveSettingJson(key, value, { replaces = false } = {}) {
+    if (!replaces && this._unread.has(key)) {
+      console.warn(`[sb] ${key} not saved: the stored copy could not be read first`);
+      return false;
+    }
     try {
       const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings`, {
         method: "POST",
@@ -627,56 +653,15 @@ export const sb = {
   // Cached Brand Atlas result: { brands, generated_at, web, dismissed }.
   // Cross-device on purpose — a scouting run is a real AI spend; every device
   // should reuse it. Mount read rides the settings batch above.
-  async getBrandDiscovery() {
-    try {
-      const hit = await this._settingsRow("brand_discovery");
-      if (hit) return hit.raw ? JSON.parse(hit.raw) : null;
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings?key=eq.brand_discovery&select=value`, {
-        headers: sbHeaders(),
-      });
-      if (!res.ok) return null;
-      const rows = await res.json();
-      return rows?.[0]?.value ? JSON.parse(rows[0].value) : null;
-    } catch { return null; }
-  },
-  async saveBrandDiscovery(data) {
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings`, {
-        method: "POST",
-        headers: { ...sbHeaders(), "Prefer": "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify({ key: "brand_discovery", value: JSON.stringify(data) }),
-      });
-      if (!res.ok) console.warn("[sb] saveBrandDiscovery failed:", res.status);
-    } catch { /* swallow — the in-memory copy still renders this session */ }
-  },
+  getBrandDiscovery() { return this.getSettingJson("brand_discovery"); },
+  saveBrandDiscovery(data) { return this.saveSettingJson("brand_discovery", data); },
 
   // ── Rotation state (key='rotation_state') ──
   // The stylist's anti-repeat memory ({ looks, counts } — see
   // rotation-tracker.js). localStorage is per-device; syncing through
   // user_settings lets the phone see what the laptop already suggested.
-  async getRotationState() {
-    try {
-      const hit = await this._settingsRow("rotation_state");
-      if (hit) return hit.raw ? JSON.parse(hit.raw) : null;
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings?key=eq.rotation_state&select=value`, {
-        headers: sbHeaders(),
-      });
-      if (!res.ok) return null;
-      const rows = await res.json();
-      return rows?.[0]?.value ? JSON.parse(rows[0].value) : null;
-    } catch { return null; }
-  },
-  async saveRotationState(state) {
-    try {
-      const res = await fetch(`${SUPABASE_URL}/rest/v1/user_settings`, {
-        method: "POST",
-        headers: { ...sbHeaders(), "Prefer": "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify({ key: "rotation_state", value: JSON.stringify(state) }),
-      });
-      // A silent 4xx here disables cross-device anti-repeat — make it visible.
-      if (!res.ok) console.warn("[sb] saveRotationState failed:", res.status);
-    } catch { /* swallow — local rotation still works on this device */ }
-  },
+  getRotationState() { return this.getSettingJson("rotation_state"); },
+  saveRotationState(state) { return this.saveSettingJson("rotation_state", state); },
 
   // ── Inspiration images ──
   // Style references the AI uses ONLY as a vibe guide (see prompt wiring).
@@ -737,21 +722,24 @@ export const sb = {
     if (!res.ok) return [];
     return res.json().catch(() => []);
   },
+  // The planner reads THROW on a failed response. An empty list means "nothing
+  // planned", and every caller that is about to write a day trusts it: a 503
+  // read as [] is how one saved look could replace a whole day (2026-12-26).
   async fetchPlansBetween(startIso, endIso) {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/planned_outfits?select=*&date=gte.${startIso}&date=lte.${endIso}&order=date.asc`,
       { headers: sbHeaders() },
     );
-    if (!res.ok) return [];
-    return res.json().catch(() => []);
+    if (!res.ok) throw new Error(`Couldn't read your planner (${res.status})`);
+    return res.json();
   },
   async fetchAllPlans() {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/planned_outfits?select=*&order=date.asc`,
       { headers: sbHeaders() },
     );
-    if (!res.ok) return [];
-    return res.json().catch(() => []);
+    if (!res.ok) throw new Error(`Couldn't read your planner (${res.status})`);
+    return res.json();
   },
   async savePlan(plan) {
     bumpWear();
@@ -769,7 +757,7 @@ export const sb = {
       `${SUPABASE_URL}/rest/v1/planned_outfits?date=eq.${date}`,
       { method: "DELETE", headers: sbHeaders() },
     );
-    return res.ok;
+    if (!res.ok) throw new Error(`Couldn't clear that day (${res.status})`);
   },
   // Trips carry the Phase B columns (destination_closet_id, destination_city,
   // status) when the caller provides them. Self-healing, so the base trip row
@@ -792,8 +780,8 @@ export const sb = {
       `${SUPABASE_URL}/rest/v1/trips?start_date=lte.${endIso}&end_date=gte.${startIso}&order=start_date.asc`,
       { headers: sbHeaders() },
     );
-    if (!res.ok) return [];
-    return res.json().catch(() => []);
+    if (!res.ok) throw new Error(`Couldn't read your trips (${res.status})`);
+    return res.json();
   },
   async updateTrip(id, patch) {
     const payload = { ...patch };

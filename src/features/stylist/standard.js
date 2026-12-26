@@ -38,7 +38,7 @@
 // scripts/stylist-standard.test.mjs asserts the read, the briefs, and that
 // every advisory surface actually composes the standard in.
 
-import { OCCASION_SLOTS } from "../../constants/styling.js";
+import { OCCASION_SLOTS, singleLookPhrasing } from "../../constants/styling.js";
 import { normalizeOccasion, weatherMatches, isGarment } from "../../constants/taxonomy.js";
 import { effectiveColorFamily } from "../../constants/color.js";
 import { formatWeather } from "../../prompts/styling-system-prompt.js";
@@ -157,16 +157,6 @@ export function canonicalOccasions(occasions) {
     if (occ && OCCASION_SLOTS[occ] && !out.includes(occ)) out.push(occ);
   }
   return out;
-}
-
-// The occasion notes are written for Style Me's three-look generation ("on at
-// least 2 of 3 looks", "at least one of the 3 looks should be a dress"). An
-// advisory surface reads ONE look, so those two phrasings are re-cut for it;
-// nothing else in the note changes, so the guidance stays the same guidance.
-function singleLookPhrasing(note) {
-  return String(note || "")
-    .replace(/\bon at least 2 of 3 looks\b/i, "is the default here")
-    .replace(/\bAt least one of the 3 looks should be a dress\b/i, "A dress is a strong option");
 }
 
 export function occasionBrief(occasions, weather = "") {

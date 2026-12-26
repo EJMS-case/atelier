@@ -140,7 +140,8 @@ export function buildRecap({ plans = [], items = [], favoriteLogIds = new Set(),
         occasion: o.occasion || asArray(p.occasions)[0] || p.occasion || null,
         weather: asArray(p.weathers)[0] || p.weather || null,
         where: (p.notes || o.label || p.day_label || "").trim(),
-        hearted: p.outfit_log_id ? favoriteLogIds.has(p.outfit_log_id) : false,
+        // The row links a saved look for its FIRST look only.
+        hearted: idx === 0 && p.outfit_log_id ? favoriteLogIds.has(p.outfit_log_id) : false,
         itemIds: ids,
         // Her saved arrangement, when the row carries one (the planner square
         // draws the same); a look that only points at a saved look draws the

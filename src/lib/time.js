@@ -11,9 +11,8 @@ export const LAT = 40.7128;
 export const LON = -74.0060;
 
 // "YYYY-MM-DD" in NYC — comparable as a string against other isoDate values.
-export function nyToday() {
-  const fmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ });
-  return fmt.format(new Date());
+export function nyToday(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: TZ }).format(now);
 }
 
 // "YYYY-MM-DD" in an arbitrary IANA timezone, defaulting to NYC. Forecast maps

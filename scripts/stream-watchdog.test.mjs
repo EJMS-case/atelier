@@ -456,3 +456,59 @@ test("generate: the inventory and sheets are cached as one block between the pre
   const row = logged.filter(r => r.kind === "stylist_outfit:timing").pop();
   assert.equal(row.payload.rested, 1, "a look that used a piece sitting out is counted");
 });
+
+// ── What ships after a bad retry (2026-12-26 audit) ──────────────────────────
+const reply = (input) => ({ stop_reason: "tool_use", usage: { output_tokens: 5 }, content: [{ type: "tool_use", name: "return_looks", input }] });
+const withItems = (...ids) => ({ looks: [{ ...GOOD_LOOK.looks[0], items: ids.map(id => ({ id, role: "supporting" })) }] });
+// Each Anthropic call takes the next answer; an Error is thrown as a network blip.
+async function withAnswers(answers, run) {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init = {}) => {
+    if (!String(url).includes("api.anthropic.com")) return realFetch(url, init);
+    requests.push(JSON.parse(init.body));
+    const next = answers.length > 1 ? answers.shift() : answers[0];
+    return next.status ? { ok: false, status: next.status, json: async () => ({ error: { message: "no" } }), text: async () => "no", headers: { get: () => null } }
+      : { ok: true, status: 200, json: async () => reply(next) };
+  };
+  try { return await run(); } finally { globalThis.fetch = realFetch; }
+}
+const shoesIn = (look) => look.items.filter(i => i.id === "r3").length;
+
+test("generate: a shoeless look followed by malformed retries still ships with shoes", async () => {
+  reset();
+  const res = await withAnswers([withItems("W001", "W002", "W006"), { looks: "nonsense" }], () => generateValidatedLooks(genParams()));
+  assert.equal(shoesIn(res.looks[0]), 1);
+});
+
+test("generate: an empty list of looks is retried, never shown as a finished answer", async () => {
+  reset();
+  const res = await withAnswers([{ looks: [] }, GOOD_LOOK], () => generateValidatedLooks(genParams()));
+  assert.equal(res.looks.length, 1);
+  assert.equal(requests.length, 2);
+});
+
+test("generate: a retry names the piece she asked for by its W-ID, never the database id", async () => {
+  reset();
+  await withAnswers([withItems("W001", "W002", "W003"), withItems("W001", "W002", "W003", "W006")],
+    () => generateValidatedLooks({ ...genParams(), forceIncludeIds: ["r6"], lookCount: 1 }));
+  const retry = requests[1].messages[0].content.map(b => b.text || "").join("\n");
+  assert.match(retry, /She asked for W006 and it is not in the answer/);
+  assert.doesNotMatch(retry, /\br6\b/);
+});
+
+test("generate: a single look without the piece she named never streams to the screen", async () => {
+  reset();
+  const json = JSON.stringify(GOOD_LOOK); // no blazer
+  script = [START, BLOCK_START, delta(json), END];
+  jsonResponse = reply(withItems("W001", "W002", "W003", "W006"));
+  const streamed = [];
+  const res = await generateValidatedLooks({ ...genParams(), forceIncludeIds: ["r6"], lookCount: 1, onLook: l => streamed.push(l) });
+  assert.equal(streamed.length, 0);
+  assert.ok(res.looks[0].items.some(i => i.id === "r6"));
+});
+
+test("generate: empty retries don't throw away the look already in hand", async () => {
+  reset();
+  const res = await withAnswers([withItems("W001", "W002", "W006"), { looks: [] }], () => generateValidatedLooks(genParams()));
+  assert.equal(shoesIn(res.looks[0]), 1);
+});
