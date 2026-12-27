@@ -28,7 +28,7 @@ import { invokeTool } from "../../lib/ai/toolUse.js";
 import { TripStyleSchema, TripStyleTool } from "../../lib/ai/schemas.js";
 import { MODEL_TOP, MODEL_STRONG } from "../../constants/models.js";
 import { eligibleForTripDay, ACTIVITY_NOTES, allowsSwim } from "../../lib/ai/tripAdvisor.js";
-import { formalityOf, promptNotes, NOTES_NEGATION_LEGEND } from "../../utils/item-helpers.js";
+import { withoutMaxiStockings, formalityOf, promptNotes, NOTES_NEGATION_LEGEND } from "../../utils/item-helpers.js";
 import { outfitCoverageGaps } from "./outfits.js";
 import { fixBootiesUnderHems } from "../../utils/hemShoes.js";
 // The inventory lists in closet order (taxonomy's one order).
@@ -186,6 +186,7 @@ export function acceptTripStyle(input, { looks, itemOf, dayCount, trendText = ""
       // No bootie under a hem (utils/hemShoes.js): the swap comes from this
       // look's own eligible pieces.
       items = fixBootiesUnderHems(items, [...itemOf.values()].filter(it => l.eligible.has(it.id)), { weather: l.weather || "", trendText });
+      items = withoutMaxiStockings(items);
       if (items.length && outfitCoverageGaps(items).length === 0) out[dayIdx][part === "day" ? "look" : "evening"] = items;
     }
   }

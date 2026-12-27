@@ -36,6 +36,8 @@ When an item closes, delete it here and record it in CHANGELOG. When something n
 
 ## 3. Watch on your phone (confirms recent fixes, nothing to build)
 
+- **12-27 (second look):** Style Me says "Taking a second look…" before a look appears. Two things to notice: is the wait worth it, and are the looks better? Style Profile › What Atelier is learning from › Last Style Me tap shows the score and whether the look was improved. For a session: the `stylist_outfit:timing` rows hold `secondLook` (score, outcome, ms). If nearly every score is 8 or more, the read is too kind to earn its wait; tighten the prompt or drop it.
+- **12-27 (maxis):** no stockings with a maxi skirt, maxi dress or gown in Style Me, trips or Evaluate. Your own pair with the cut-out skirt should pass without comment.
 - **12-26 (widget):** the Atelier Today widget should show each outfit laid out as in the Planner, without jewelry. Tap the outfit: Atelier opens on that day, in the browser. A look saved for today shows up by itself, usually within the hour.
 - **12-26 (audit):** Trip styling should finish with a look on every open day. No Style Me look should come without shoes; if one does, screenshot it. On a trip, Home and Style Me should show that place's weather. A ★, wish or preference that can't reach the cloud now says so.
 - **12-26 (background removal):** Edit › Remove Background on the Hailee cardigan and the Hailee joggers should cut each in a second or two; then Save Changes. Or do both at once: Settings › Photo Backgrounds › Remove Backgrounds. White on white, pale pieces and silver go to the slower backup model, which can still fail on the phone. If one does, tell a session: the reason is now logged (`ai_errors`, kind `bg_removal`).

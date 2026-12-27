@@ -6,7 +6,7 @@
 
 import { SHOPPING_STYLE_PROFILE, STYLING_PRINCIPLES, strategiesFor, OCCASION_SLOTS } from "../../constants/styling.js";
 import { STYLING_TAXONOMY, normalizeOccasion } from "../../constants/taxonomy.js";
-import { weatherAdjustedSlots, personalGrounding } from "../../features/stylist/standard.js";
+import { weatherAdjustedSlots, personalGrounding, readLook } from "../../features/stylist/standard.js";
 import { learnedForStyleMe, describeDateContext, describeLookLine } from "../../features/stylist/learning.js";
 import { withoutWishes } from "../../features/shopping/shoppingList.js";
 import { describeInspirationRead } from "../../features/inspiration/inspirationApi.js";
@@ -374,6 +374,11 @@ export async function generateOutfit(items, occasion, weather, request, apiKey, 
     // used anyway (repetition is watched, not refused), and a retry's slot
     // hints offer the others first.
     restShortIds: restShort,
+    // Every look gets Evaluate's read before she sees it (utils/second-look.js).
+    // Not in the comfort rooms: the standard is written for a dressed look.
+    secondLook: comfortMode ? null : {
+      facts: (look) => readLook(look, { occasions: [occasion], weathers: [weather], available: sampled, colorPairs: stylePrefs?.colorPairs || [] }).text,
+    },
   });
 
   if (result.looks) {

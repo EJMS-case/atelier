@@ -44,7 +44,7 @@ import { effectiveColorFamily } from "../../constants/color.js";
 import { formatWeather } from "../../prompts/styling-system-prompt.js";
 import { runAllChecks } from "../../utils/styling-validator.js";
 import {
-  isStatementPiece, isHosieryItem, isCompleteSetItem, isBlazerItem, isAnkleBootItem, isSkirtOrDressItem, slotForItem,
+  isStatementPiece, isHosieryItem, isMaxiHem, isCutOutHem, isCompleteSetItem, isBlazerItem, isAnkleBootItem, isSkirtOrDressItem, slotForItem,
   getSleeveType, classifierNotes, promptNotes, NOTES_NEGATION_LEGEND,
   formalityOf, lineWearsTo,
   readKnitWeight,
@@ -52,7 +52,7 @@ import {
 import { NEUTRAL_PAIR_FAMILIES, matchesPairSideText } from "../../utils/wardrobe-coverage.js";
 import { learnedContext } from "./learning.js";
 import { withoutWishes } from "../shopping/shoppingList.js";
-import { STANDARD_LINES } from "./standardLines.js";
+import { STANDARD_LINES, SCORE_SCALE } from "./standardLines.js";
 import { FORMALITY_BANDS } from "../../constants/formality.js";
 import { matchesBrief } from "../inspiration/inspirationApi.js";
 
@@ -71,7 +71,7 @@ WHO YOU'RE DRESSING: Elyce dresses effortlessly, elegantly, with feminine flare 
 // clock, no register line and no "safe gets called safe", so it built to one
 // rubric and Evaluate scored to another. HOW SHE WEARS THINGS stays out of the
 // preamble: Style Me states those as its structural checks (HC_SHOULDER, the
-// open blazer, HC8, HC9) and reads her standing preferences in the request.
+// open blazer, HC9) and reads her standing preferences in the request.
 // The nine lines live in standardLines.js (no imports), so Style Me's
 // preamble can carry them: standard.js imports the prompt module, and the
 // reverse import would be a cycle.
@@ -79,12 +79,12 @@ export { STANDARD_LINES };
 
 export const HOW_SHE_WEARS_THINGS = `HOW SHE WEARS THINGS — her standing preferences, learned from her closet, her edits, and what she has told the app. Only two of them are fixed, in her own words: her office is business professional (the sleeve-and-layer point below) and a blazer is worn open. Everything else here is taste — hers — and you speak it as taste: weigh it, and when a look departs from one, say what it costs and whether the departure earns its place. Never call any of it a rule, a violation, or a hard line, and never number it at her.
 - A blazer is always worn OPEN. She never buttons one and never belts one closed — what's under it is meant to be seen, so style the layer beneath to be seen. A belt sits on the trouser or skirt waist under the open blazer, never cinched over it.
-- ONE statement piece per look (a print, an embellishment); everything else stays quiet.
+- Usually one statement piece (a print, an embellishment) with the rest quiet. Two can win when they share a colour or a scale and one clearly leads.
 - A dress, gown, jumpsuit, or complete set is worn on its own: no top or knit underneath, no belt on it. Outerwear over it is fine.
 - One pair of shoes on the body (Lounge may go barefoot), and a bag where the occasion calls for one.
 - Her office is business professional (Work, Work Dinner): a long-sleeve top or long-sleeved dress stands on its own; a short-sleeve top, a tank, or anything sleeveless takes a knit or a blazer over it — in every weather, the lightest layer she owns when it's hot, worn open. This is not a weather call: the office is air-conditioned and the room is the room. Say so unprompted when a look misses it.
 - At Dinner and Occasion a tank or sleeveless shell is a layering base — under a blazer, jacket, or knit — unless the piece's own notes say it dresses up alone.
-- A skirt or dress in Cool or Cold takes hosiery from her closet; hosiery never goes under trousers.
+- A mini or midi skirt or dress in Cool or Cold takes hosiery from her closet. Never under a maxi, skirt or dress, in any weather: do not suggest it, and never call a maxi's bare leg a miss. Never under trousers either.
 - The occasion brief and the weather brief are how she has asked to be dressed for that room and that forecast. A departure is a real cost to name, not a crime — and a piece's own notes can override them.
 - Her notes on a piece outrank your assumptions about it. ${NOTES_NEGATION_LEGEND}`;
 
@@ -94,7 +94,7 @@ export const STYLIST_STANDARD = `${STANDARD_LINES}\n\n${HOW_SHE_WEARS_THINGS}`;
 // chat puts on a look, and the 8 Style Me builds to. Before 2026-10-20 the
 // evaluator had no anchors beyond "a safe look is not an 8", and a quiet,
 // correct look Style Me had built came back a 4.
-export const SCORE_SCALE = `10 is rare, a look people stop her for. 9: current AND timeless, and right for the room. 8: strong — lands on one clock, one move from a 9. 7: works and is right for the room, but plays it safe — say it is safe and show her the braver version from her closet. 6: right for the room with one real miss (a weak or missing third piece, one weight throughout, a colour that fights). 5 and below: wrong for the room, or the pieces are fighting (two heroes, a register gap that doesn't earn itself) — say which. A look built to the standard (one hero, a colour story she could name, a texture pair, a third piece in the room's register) is not below 7 for being familiar: familiar is safe, and safe is a 7 with the braver version named. A low number is for a look that doesn't work, never for one that works quietly.`;
+export { SCORE_SCALE };
 
 // Where the look came from, when the app knows: Style Me's own card for a
 // look she opened in the builder, or the chat's last read of this canvas.
@@ -258,7 +258,7 @@ export async function personalGrounding({ wardrobe = [], available = [], fingerp
 // wears things.
 const AGAINST_TYPES = new Set([
   "occasion", "weather", "dress_styling", "hosiery", "complete_sets", "coord_sets",
-  "statement_count", "tank_layering", "shoulder_coverage",
+  "tank_layering", "shoulder_coverage",
 ]);
 // …and the ones that describe something still MISSING. The canvas is a work in
 // progress — one top and nothing else is a starting point, not a mistake — so
@@ -289,7 +289,7 @@ function itemMatchesSide(it, side) {
 
 // The validator's messages are written for Style Me's retry loop — a rebuild
 // instruction with a check code on the end ("(HC_SHOULDER)", "Drop it.",
-// "only ONE per look"). An advisory surface reads the same finding as a note
+// "must include"). An advisory surface reads the same finding as a note
 // about how she dresses for the room, so the codes and the commands come off
 // before the model sees it: what reaches the chat is the observation, and
 // the model says it in a stylist's words (owner, 2026-09-17: "frequent
@@ -299,7 +299,6 @@ export function advisoryPhrasing(message) {
     .replace(/^Look \d+\s*[:,]?\s*/, "")
     .replace(/\s*\(HC_[A-Z0-9_]+\)/g, "")
     .replace(/\bis banned for this occasion\b/g, "is something she keeps out of this occasion")
-    .replace(/\s*—\s*only ONE per look\.\s*/g, " — she keeps a look to one statement. ")
     .replace(/\bDrop it\.\s*$/g, "")
     .replace(/\bRemove it;\s*/g, "")
     .replace(/\bmust include\b/g, "wants")
@@ -362,6 +361,8 @@ export function readLook(items, { occasions = [], weathers = [], available = [],
     for (const f of failures) {
       const bucket = AGAINST_TYPES.has(f.type) ? against : GAP_TYPES.has(f.type) ? gaps : null;
       if (!bucket) continue;
+      // Stockings under her cut-out maxi are the one pairing she adds herself.
+      if (f.type === "hosiery" && list.some(isCutOutHem)) continue;
       let msg = advisoryPhrasing(f.message);
       // HC_SHOULDER passes only a top she has tagged [L]/[S]. A blouse with no
       // sleeve signal at all is "unknown", which the weather gate never
@@ -420,6 +421,13 @@ export function readLook(items, { occasions = [], weathers = [], available = [],
   const hems = list.filter(isSkirtOrDressItem);
   if (booties.length && hems.length) {
     notes.push(`An ankle boot (${booties.map(shortName).join(", ")}) under a hem (${hems.map(shortName).join(", ")}). She keeps booties away from skirts and dresses: the break at the ankle shortens her leg. Swap it for the shoe she owns that keeps the line long under this hem: a knee or over-the-knee boot in the cold, otherwise a pump, a slingback or a flat. Name it.`);
+  }
+
+  const maxi = list.find(isMaxiHem);
+  if (maxi) {
+    notes.push(isCutOutHem(maxi) && list.some(isHosieryItem)
+      ? `Stockings under her cut-out maxi (${shortName(maxi)}) are her own choice, and the one maxi she wears them with. Leave them.`
+      : `A maxi hem (${shortName(maxi)}): she never wears stockings with one. Never suggest adding any, and don't read the leg as unfinished.`);
   }
 
   // ── Colour story ──
@@ -511,7 +519,7 @@ export function readLook(items, { occasions = [], weathers = [], available = [],
   // ── Statement pieces ──
   const statements = list.filter(it => isStatementPiece(it) && !isHosieryItem(it));
   notes.push(statements.length
-    ? `Statement pieces: ${statements.map(shortName).join(", ")} (${statements.length}).`
+    ? `Statement pieces: ${statements.map(shortName).join(", ")} (${statements.length}).${statements.length > 1 ? " She usually keeps it to one; judge whether one leads or they fight." : ""}`
     : "No statement piece — every piece is quiet; the hero has to come from cut, colour, or texture.");
 
   // ── Sleeves / coverage ──

@@ -20,7 +20,7 @@
 // filters the way Style Me's explicit-request override does. See
 // assignMustIncludes() + MUST_BONUS.
 
-import { filterByWeather, slotForItem, isCompleteSetItem, HEEL_SUBS, isBootItem, isHosieryItem, isStatementPiece, isSandalFormItem, classifierNotes, swimPieceKind, formalityOf, lineWearsTo, readsAsOffice, workhorseAtDinner } from "../../utils/item-helpers.js";
+import { filterByWeather, slotForItem, isCompleteSetItem, HEEL_SUBS, isBootItem, isHosieryItem, withoutMaxiStockings, isStatementPiece, isSandalFormItem, classifierNotes, swimPieceKind, formalityOf, lineWearsTo, readsAsOffice, workhorseAtDinner } from "../../utils/item-helpers.js";
 import { bucketFromHigh } from "../../lib/weather.js";
 import { outfitCoverageGaps } from "./outfits.js";
 import { defaultTripDayOccasion } from "./tripPools.js";
@@ -829,11 +829,12 @@ export function buildDailyOutfits(items, dailyHighsF, opts = {}) {
   // consecutive-bottoms rule work across a single-day rebuild.
   for (const id of (opts.prevDayIds || [])) lastWorn.set(id, -1);
 
-  // Statement-piece detector — mirrors the Style Me HC8 rule. Used to make
-  // sure each day's outfit has AT MOST ONE statement piece (fringe bag +
+  // Statement-piece detector. The stylist may put two together on purpose
+  // (2026-12-27); the packer has no eye, so its instant draft keeps each
+  // day's outfit to one statement piece (fringe bag +
   // argyle skirt in the same look was the kind of thing the user flagged
-  // as "yikes"). The detector body is shared with the validator's HC8 check
-  // (isStatementPiece in item-helpers.js) — no more hand-synced copies.
+  // as "yikes"). The detector body is shared with
+  // LOOK FACTS (isStatementPiece in item-helpers.js).
   //
   // Two packer-specific wrappers on top of the shared body:
   //   - `fringeCounts` — fringe IS a statement when packing (that's the exact
@@ -872,7 +873,7 @@ export function buildDailyOutfits(items, dailyHighsF, opts = {}) {
 
     // A day can seat one pin per slot, and a pinned dress rules out a pinned
     // top/bottom on the same day (they're the same base). One statement piece
-    // per day still holds — pins obey the packer's HC8 rule like anything else.
+    // per day still holds — pins keep to it like anything else.
     const canSeat = (d, slot, item) => {
       const f = forcedByDay[d];
       if (f[slot]) return false;
@@ -1239,6 +1240,14 @@ export function buildDailyOutfits(items, dailyHighsF, opts = {}) {
     // comes from the day's own pool, before the capsule counts the wear.
     const hemmed = fixBootiesUnderHems(day, pool, { weather: bucketFromHigh(hi) });
     if (hemmed !== day) day.splice(0, day.length, ...hemmed);
+    // No stockings under a maxi (owner, 2026-12-27). The packer only holds
+    // stockings she pinned: a pin says "I'm bringing this", not "wear it with
+    // that", so they stay on the packing list, off this look.
+    const bare = withoutMaxiStockings(day);
+    if (bare !== day) {
+      mustIncludeUnplaced.push(...day.filter(it => !bare.includes(it)));
+      day.splice(0, day.length, ...bare);
+    }
 
     // Bump capsule state so the next day's picks see today's wears — the
     // pool suit counts too (it drives the rebuild guard + suit #2 freshness).

@@ -1543,6 +1543,7 @@ export default function App() {
       case "stylist":     text = d.attempt > 0 ? "One more pass with the stylist…" : "Asking the stylist…"; break;
       case "first-token": text = "The stylist is composing…"; break;
       case "validating":  text = "Checking the look…"; break;
+      case "judging":     text = "Taking a second look…"; break;
       case "retry":       text = "Almost — refining the look…"; break;
       case "stalled":     text = "The connection stalled — trying again…"; break;
       default:            text = "Styling your wardrobe…";

@@ -2,6 +2,59 @@
 
 Tracks per-feature work toward Fits-parity. Dates are YYYY-MM-DD.
 
+## [Unreleased] — Style Me takes a second look; no stockings under a maxi — 2026-12-27
+
+### Why
+
+Owner: *"Why doesn't "style me" use the same rules as "evaluator"?"* Both read THE STANDARD since 10-20, but nothing scored what Style Me built, and Style Me still carried taste as hard limits. She agreed to both fixes: *"Yes make those changes."* Then: *"Also, I never need stockings with maxi skirts or dresses. The cut-out skirt is the exception but I can add that on my own. This is a hard rule!"*
+
+### Changed
+
+- **The second look** (`utils/second-look.js`, wired in `runValidatedLooks`). Each look is scored once more on `SCORE_SCALE`, with the same LOOK FACTS Evaluate reads, before she sees it. 8 or higher ships untouched. Under 8, the stylist changes as few pieces as it takes. The change is refused, and the original ships, if it uses a piece that isn't there, is resting, or is in her other look; drops a piece she asked for; or fails any hard check. One read, never a loop. A read that fails or passes 15 s ships the original. Not in Lounge, Active or Travel Day.
+- **Nothing shows until the read is back.** Finished looks are held, and reach her if the rest of the tap fails. A connection that drops after the look arrived whole no longer builds it again.
+- **Statement pieces are taste.** HC8 and its check are gone, along with the 3–6 item ceiling in the wording; two statements are fine when one leads. Still firm: the structure of a look, her office dress, blazers open, her weather and filter choices, sets, dresses worn alone, her notes. The trip packer's instant draft still keeps to one, because it has no eye.
+- **No stockings under a maxi, anywhere.** `isMaxiHem` reads what she filed, then the name and line. `withoutMaxiStockings` runs in the packer, a trip day and the trip pass; Style Me fails and drops them; Evaluate can't offer them; every prompt that asks for tights says so. The cut-out skirt gets none from the app either, and a pair she adds there is never criticised. Naming both the maxi and the stockings in a request counts as her adding them.
+- **Include Stockings** needs a mini or midi in the pool, and yields to a maxi she named.
+
+### Readers checked
+
+- `checkHosieryPairing`, `checkIncludeToggles`: `runAllChecks` and the stream gate; both now pass what she named. `runAllChecks` is also read by `standard.readLook` (Evaluate, chat), which skips the finding for a cut-out maxi.
+- `checkStatementCount` / `statement_count`: `runAllChecks`, `AGAINST_TYPES`, `advisoryPhrasing`; all removed. `isStatementPiece`: LOOK FACTS and the packer, unchanged.
+- `LooksTool` / `LooksResponseSchema`: the validator only. `score` is optional and ignored by generation.
+- `generateValidatedLooks`: `stylist.js` and the live matrix script (which passes no `secondLook`, so it runs as before). `onLook`: App, whose final set replaces whatever streamed.
+- `SCORE_SCALE`: moved to `standardLines.js`, re-exported by `standard.js` for Evaluate and the chat.
+- `STYLE_ME_LAST_KEY`: the learning card only.
+- `resolveEvalMoves`: the builder. `acceptTripStyle`: `styleTrip`. `STANDING_PREFERENCES`: Style Profile and the prompts.
+
+### Nothing undone
+
+- 12-08 cache: the preamble and inventory are still byte-stable (`rotation.test`). The second look repeats the generation's model, tool, effort and leading blocks exactly, and a test holds that. The request is now cached too, so it is read back, not re-sent.
+- 12-08 anti-repeat: a fix can't bring in a resting piece. 11-22 no booties and the office layer: both completions run on the fixed look. 12-26 shoes: a fix without shoes is refused.
+- 09-11 speed: effort stays `low`. This does add a wait, which she agreed to.
+- 10-20 shared standard: this finishes it.
+
+### Second review
+
+A fresh reviewer read the diff and reported nine issues; all nine are fixed, each with a test:
+
+- A held look passed only the quick stream checks, so a dropped connection could ship two pairs of shoes, or looks without the piece she named. Held looks now take the full checks first, and a retry that finds nothing gives her the one already in hand.
+- A maxi with stockings could end in an error. The stockings now come straight off, a bag takes their place in a three-piece look, and with Include Stockings on, the hem becomes a mini or midi. Naming a maxi with that toggle on no longer blocks the shoe repair.
+- Pinning a maxi and stockings for a trip means packing both, not wearing them together.
+- Evaluate could swap a maxi in over stockings already on the canvas.
+- Her saved "Skirts and dresses are winter-viable with tights" preference would have stood beside the new wording. `REWORDED_PREFERENCES` replaces a reworded seed in place, on her next open; one she deleted stays deleted. No row was edited by hand.
+- "Under a full-length coat" in a line is not a maxi hem. A piece she named for both looks is no longer listed as unavailable in the second look.
+
+### Live rows
+
+Read 2026-12-27: 17 pieces are maxis to the app (5 skirts, 7 dresses filed Maxi, both Virgo sweater dresses by their lines, 3 gowns). The Fringe gown (line: midi) and the Cable Knit dress (no length) are not. The newest 25 Style Me taps took 9 to 23 s when the connection held.
+
+### Downstream
+
+- **Efficiency:** one more call per look; the closet and photos are read from the cache, and an 8 answers with a number, not a look.
+- **Effectiveness:** reaches Style Me's looks. Trips and the packer get the stockings change but not the second look.
+- **Speed:** a longer wait per tap. **Not measured:** there is no API key in the session. The timing row (`secondLook`: score, outcome, ms) and the learning card show it from her first tap.
+- **Education:** the learning card shows each look's score and whether it was improved.
+
 ## [Unreleased] — The widget draws each look as she arranged it, and the day link goes live — 2026-12-26
 
 ### Why

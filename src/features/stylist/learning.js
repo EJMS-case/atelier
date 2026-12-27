@@ -32,7 +32,7 @@ import { z } from "zod";
 import { sb } from "../../lib/supabase.js";
 import { invokeTool } from "../../lib/ai/toolUse.js";
 import { MODEL_FAST } from "../../constants/models.js";
-import { STANDING_PREFERENCES } from "../../constants/styling.js";
+import { STANDING_PREFERENCES, REWORDED_PREFERENCES } from "../../constants/styling.js";
 import { loadAboutMe, loadStylePrefs } from "../../utils/storage.js";
 import { resolveItemIds } from "../../utils/item-helpers.js";
 import { autoColorPairs } from "../../utils/wardrobe-coverage.js";
@@ -169,12 +169,18 @@ const cleanList = (list) => (Array.isArray(list) ? list : [])
 // must still land — without resurrecting a seed she deleted. `style_notes_seen`
 // records every seed ever offered; only never-offered seeds are appended.
 // Pure merge in mergeNewSeeds() so the test can hold the contract.
-export function mergeNewSeeds(stored, seeds, seen) {
-  const seenSet = new Set(cleanList(seen));
+// A REWORDED seed replaces its old wording where it stands; one she deleted
+// stays deleted, since having seen the old wording counts for the new.
+export function mergeNewSeeds(stored, seeds, seen, reworded = REWORDED_PREFERENCES) {
+  const now = (line) => reworded[line] || line;
+  const before = cleanList(stored);
+  const list = before.map(now);
+  const changed = list.some((l, i) => l !== before[i]);
+  const seenSet = new Set(cleanList(seen).map(now));
   const fresh = cleanList(seeds).filter(sd => !seenSet.has(sd));
-  if (!fresh.length) return { list: cleanList(stored), added: [] };
-  const merged = mergeLessons(stored, fresh, { cap: 200 });
-  return { list: merged, added: fresh };
+  if (!fresh.length) return { list, added: [], changed };
+  const merged = mergeLessons(list, fresh, { cap: 200 });
+  return { list: merged, added: fresh, changed: true };
 }
 export async function loadStandingPreferences() {
   const remote = await sb.getSettingJson(STYLE_NOTES_KEY).catch(() => null);
@@ -183,8 +189,8 @@ export async function loadStandingPreferences() {
     // Which seeds she was offered could not be read: adding "new" ones now
     // would bring back every seed she deleted.
     if (sb.settingUnread(STYLE_NOTES_SEEN_KEY)) return cleanList(remote);
-    const { list, added } = mergeNewSeeds(remote, STANDING_PREFERENCES, Array.isArray(seen) ? seen : []);
-    if (added.length) {
+    const { list, changed } = mergeNewSeeds(remote, STANDING_PREFERENCES, Array.isArray(seen) ? seen : []);
+    if (changed) {
       sb.saveSettingJson(STYLE_NOTES_KEY, list).catch(() => {});
       sb.saveSettingJson(STYLE_NOTES_SEEN_KEY, STANDING_PREFERENCES).catch(() => {});
     }

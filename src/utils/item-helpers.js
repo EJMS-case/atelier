@@ -622,10 +622,50 @@ export function isSkirtOrDressItem(item) {
   return leavesLegBare(item);
 }
 
+// ── NO STOCKINGS UNDER A MAXI ───────────────────────────────────────────────
+// Owner, 2026-12-27: "I never need stockings with maxi skirts or dresses. The
+// cut-out skirt is the exception but I can add that on my own. This is a hard
+// rule!" So no builder ever puts them there, cut-out skirt included; on a
+// canvas she built, stockings under a cut-out maxi are her own choice.
+//
+// A maxi is one filed Maxi, or (sweater dresses, gowns, sets: filed by kind,
+// not length) one whose name or line says so. Two of her Virgo sweater
+// dresses are maxis only in the line; "Fringe gown" is a midi in its line.
+export function isMaxiHem(item) {
+  if (!item) return false;
+  if (!isSkirtOrDressItem(item) && slotForItem(item) !== "set") return false;
+  const sub = item.subcategory || "";
+  if (sub === "Maxi") return true;
+  if (sub === "Mini" || sub === "Midi") return false;
+  const text = `${item.name || ""} ${sub} ${classifierNotes(item)}`;
+  // A length that names something else ("under a full-length coat") is not
+  // the hem, and a shorter length she wrote wins.
+  const hem = text.replace(/\b(maxi|(floor|full)[- ]length)\s+(\w+\s+)?(coats?|jackets?|cardigans?|trousers?|pants?|sleeves?)\b/gi, " ");
+  if (/\b(midi|mini|minidress|knee[- ]length|(above|below|at|past|to) the knees?)\b/i.test(hem)) return false;
+  return /\bmaxi\b|\b(floor|full)[- ]length\b|\bgowns?\b/i.test(hem);
+}
+export function isCutOutHem(item) {
+  return isMaxiHem(item) && /\bcut[- ]?outs?\b/i.test(`${item.name || ""} ${classifierNotes(item)}`);
+}
+/**
+ * The look without stockings when it wears a maxi; the SAME array when there
+ * is nothing to take out. Every builder runs it (Style Me, the packer, a trip
+ * day, the trip pass). `namedIds` (a typed request): when she named BOTH the
+ * maxi and the stockings, that is her adding them, and they stay. A trip pin
+ * only says she is bringing the piece, so trips pass none.
+ */
+export function withoutMaxiStockings(items, namedIds = null) {
+  const list = (items || []).filter(Boolean);
+  const maxi = list.find(isMaxiHem);
+  if (!maxi || !list.some(isHosieryItem)) return items;
+  const named = (it) => !!namedIds?.has?.(it.id);
+  const kept = list.filter(it => !isHosieryItem(it) || (named(it) && named(maxi)));
+  return kept.length === list.length ? items : kept;
+}
+
 // ── STATEMENT-PIECE DETECTOR ────────────────────────────────────────────────
 // Single source of truth for "is this a statement piece" — used by the
-// styling-validator's HC8 check (one statement per look) and the trip
-// packer's statement-stacking penalty; previously each kept a hand-synced
+// LOOK FACTS (features/stylist/standard.js) and the trip packer's statement-stacking penalty; previously each kept a hand-synced
 // copy. A statement = a non-solid PATTERN (floral, polka, plaid, animal,
 // paisley, etc.) OR explicit heavy EMBELLISHMENT keywords (sequin, lace,
 // brocade…). Texture cues (satin sheen, suede) DON'T count — they're accents,
@@ -650,8 +690,8 @@ const STATEMENT_PATTERNS = new Set([
   "camouflage", "camo",
 ]);
 
-// `fringeCounts`: the validator deliberately does NOT treat fringe as a
-// statement (it's a texture accent per HC8's comment), while the trip packer
+// `fringeCounts`: LOOK FACTS deliberately does NOT treat fringe as a
+// statement (a texture accent), while the trip packer
 // deliberately DOES (a fringe bag + argyle skirt on the same day was the
 // user-flagged "yikes"). The option preserves both behaviors from one body.
 export function isStatementPiece(item, { fringeCounts = false } = {}) {
@@ -660,14 +700,14 @@ export function isStatementPiece(item, { fringeCounts = false } = {}) {
   if (STATEMENT_PATTERNS.has(pattern)) return true;
   // Visual-AI read: when the closet has been enriched, the vision model reports
   // the actual pattern off the photo — this catches bold prints the user never
-  // tagged (a floral or plaid saved with a blank pattern field), so HC8's
+  // tagged (a floral or plaid saved with a blank pattern field), so the
   // one-statement rule stops two loud prints from landing in the same look.
   // ("solid"/"colourblock" aren't in STATEMENT_PATTERNS, so they never trip it.)
   const vpattern = (item.vision_data?.pattern || "").toLowerCase().trim();
   if (STATEMENT_PATTERNS.has(vpattern)) return true;
   // Notes are gated per NOTES POLICY: product copy's "metallic hardware" /
   // "lace-up detail" was statement-flagging plain trousers and jeans into the
-  // HC8 one-statement cap. Curated notes ("sequin trim") still count.
+  // statement count. Curated notes ("sequin trim") still count.
   const text = ((item.name || "") + " " + classifierNotes(item) + " " + (item.material || "")).toLowerCase();
   if (/\b(sequin|sequined|embroidered|embroider|beaded|brocade|jacquard|metallic|paillette|crystal|rhinestone|feather|featherwork|lace)\b/i.test(text)) return true;
   if (fringeCounts && /\bfringe\b/i.test(text)) return true;

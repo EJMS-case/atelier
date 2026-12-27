@@ -140,6 +140,7 @@ export const LooksTool = {
         },
       },
       notes: { type: "string" },
+      score: { type: "number", description: "Only when asked for a SECOND LOOK at one finished look: its score out of 10. Leave it out otherwise." },
       no_viable_looks: { type: "boolean", description: "Set true ONLY when the inventory genuinely cannot produce a suitable look. Use sparingly — make your best attempt first." },
       stylist_note: { type: "string", description: "Required when no_viable_looks is true. Honest, warm explanation of what's missing and what would help." },
     },
