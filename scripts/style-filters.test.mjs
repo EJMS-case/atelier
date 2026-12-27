@@ -371,7 +371,7 @@ test("describeStyleFilters renders every group's Only line without throwing (out
   // model for stockings and nothing said the look needs a skirt, so a Dinner
   // tap built trousers, the hosiery check stripped the tights and three calls
   // returned nothing. Legwear asks for a skirt or a dress, and never for a drape.
-  assert.ok(/SKIRT or a DRESS/.test(legwear), "Include Stockings asks for a skirt or dress look");
+  assert.ok(/mini or midi SKIRT or DRESS/.test(legwear), "Include Stockings asks for a mini or midi look");
   assert.ok(!/over the shoulders|worn open/i.test(legwear), "no layer wording on legwear");
 });
 

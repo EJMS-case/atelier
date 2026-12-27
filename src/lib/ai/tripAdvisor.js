@@ -11,7 +11,7 @@ import { z } from "zod";
 import { WEATHER_HIGH } from "../weather.js";
 import { invokeTool } from "./toolUse.js";
 import { MODEL_STANDARD, MODEL_FAST } from "../../constants/models.js";
-import { filterByWeather, promptNotes, NOTES_NEGATION_LEGEND, formalityOf, readsAsOffice } from "../../utils/item-helpers.js";
+import { filterByWeather, promptNotes, NOTES_NEGATION_LEGEND, formalityOf, readsAsOffice, withoutMaxiStockings } from "../../utils/item-helpers.js";
 import { isGarment, categoryRank } from "../../constants/taxonomy.js";
 import { personalGrounding, occasionBrief } from "../../features/stylist/standard.js";
 import { STANDARD_LINES } from "../../features/stylist/standardLines.js";
@@ -314,7 +314,7 @@ export async function generateTripDayLook(items, occasion, weather, destination,
     // Arizona: "it's ok if pieces are worn twice." Mirrors the packer's
     // `plentiful` mode; the two rules that never relax are the same in both.
     const varietyRules = prefer
-      ? `VARIETY RULES (she has a full closet AT THE DESTINATION plus a packed suitcase — this is NOT a pack-light problem, so do not ration):\n- Re-wearing a piece is FINE. A top, dress or bottom may appear on two days across the trip when it earns its place — style it as a genuinely different outfit the second time (different partner pieces, different shoe, different register), never a repeat of the same recipe.\n- The hero/statement garment may return once, restyled. Two statement pieces in ONE look is still wrong.\n- Never the same top or bottom on consecutive days.\n- Never produce the exact same outfit twice — re-wearing a piece is fine, re-wearing a whole look is not.\n- Spend the range you have: reach for the AT DESTINATION pieces and build the most tasteful look each day deserves, rather than protecting the wardrobe from being used.`
+      ? `VARIETY RULES (she has a full closet AT THE DESTINATION plus a packed suitcase — this is NOT a pack-light problem, so do not ration):\n- Re-wearing a piece is FINE. A top, dress or bottom may appear on two days across the trip when it earns its place — style it as a genuinely different outfit the second time (different partner pieces, different shoe, different register), never a repeat of the same recipe.\n- The hero/statement garment may return once, restyled. Two statement pieces in one look only when one clearly leads.\n- Never the same top or bottom on consecutive days.\n- Never produce the exact same outfit twice — re-wearing a piece is fine, re-wearing a whole look is not.\n- Spend the range you have: reach for the AT DESTINATION pieces and build the most tasteful look each day deserves, rather than protecting the wardrobe from being used.`
       : `CAPSULE + RE-WEAR (this trip packs from ONE suitcase — pack smart: re-wear is the method, owner 2026-11-02):\n- REUSE shoes, belts, bags and layers: whenever one from another day suits this occasion, pick THAT one instead of introducing a new one. The whole trip should need only 2-3 pairs of shoes, 1-2 belts and 1-2 bags.\n- Bottoms repeat by design — a trouser or skirt may carry up to 4 looks across the trip, styled differently each time — but never two days running.\n- A top may come back on a later day when it earns it (less often than bottoms), never two days running.\n- Rotate the hero/statement garment (the most distinctive top, dress, blazer, or print). The hero must NOT appear on more than one day.\n- Never produce the exact same outfit twice — re-wearing a piece is good packing; re-wearing a whole look is not.`;
     varietyBlock = `\nALREADY WORN ON OTHER TRIP DAYS:\n${summary}\n\n${varietyRules}\n`;
   }
@@ -405,9 +405,9 @@ Return via the return_looks tool with exactly 1 look. Use the real item IDs (ID:
     // pieces this day was eligible for, led by what the season's research
     // speaks for.
     const trend = await import("../../features/stylist/trendBrief.js").then(m => m.loadTrendBrief()).catch(() => null);
-    const resolvedItems = fixBootiesUnderHems((raw.items || [])
+    const resolvedItems = withoutMaxiStockings(fixBootiesUnderHems((raw.items || [])
       .map(it => byId.get(typeof it === "object" ? it.id : String(it).replace(/^ID:/i, "").trim()))
-      .filter(Boolean), eligible, { weather, trendText: trend?.text || "" });
+      .filter(Boolean), eligible, { weather, trendText: trend?.text || "" }));
 
     if (resolvedItems.length < 2) return null;
 

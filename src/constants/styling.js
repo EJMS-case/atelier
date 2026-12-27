@@ -45,12 +45,18 @@ LAYERING: blazer over blouse, cardigan over tee, coat over knit.
 // fill. Read by every AI surface as PREFERENCES, never as rules (owner,
 // 2026-09-10: "I do not want hard rules in this app … only preferences").
 // Written to her, in the second person, because she reads them.
+// A seed whose wording changed: the old line in her saved list becomes the new
+// one in place (mergeNewSeeds). Without it both would stand, contradicting.
+export const REWORDED_PREFERENCES = {
+  "Skirts and dresses are winter-viable with tights: opaque for daytime cold, sheer for evening.":
+    "Mini and midi skirts and dresses are winter-viable with tights: opaque for daytime cold, sheer for evening. A maxi never takes stockings.",
+};
 export const STANDING_PREFERENCES = [
   "You always wear a blazer open — never buttoned, never belted closed. What's under it is meant to be seen.",
   "Your office is business professional. A long-sleeve top stands on its own; short sleeves or a tank take a knit or blazer over them — in every weather, the lightest layer you own when it's hot, worn open.",
   "Clean, dark, well-fit jeans are fine for Work; ripped, distressed, or shorts are not.",
   "In cool and cold weather a blazer under a coat or jacket is a move you wear — one blazer, one coat.",
-  "Skirts and dresses are winter-viable with tights: opaque for daytime cold, sheer for evening.",
+  "Mini and midi skirts and dresses are winter-viable with tights: opaque for daytime cold, sheer for evening. A maxi never takes stockings.",
   // Owner, 2026-11-22: "MAKE SURE booties never get shown with skirts." Held
   // in every builder by completion (utils/hemShoes.js); this line is the why.
   "Booties (ankle boots) never go with a skirt or a dress: the break at the ankle shortens your leg. Under a hem you wear a knee or over-the-knee boot, a pump or slingback, or a flat.",

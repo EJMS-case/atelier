@@ -7,7 +7,7 @@
 // rarely-suggested-first (step 5) so lifetime heroes trail the inventory.
 
 import { normalizeOccasion, weatherMatches, isGarment } from "../constants/taxonomy.js";
-import { slotForItem, isCompleteSetItem, isHosieryItem, isBootItem, isSandalFormItem, classifierNotes, promptNotes, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, formalityOf, noteNamesOccasion, noteVetoesOccasion, readsAsOffice, workhorseAtDinner, OFFICE_GATED_ROOMS } from "./item-helpers.js";
+import { slotForItem, isCompleteSetItem, isHosieryItem, isMaxiHem, isBootItem, isSandalFormItem, classifierNotes, promptNotes, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, formalityOf, noteNamesOccasion, noteVetoesOccasion, readsAsOffice, workhorseAtDinner, OFFICE_GATED_ROOMS } from "./item-helpers.js";
 // The room vocabulary lives beside classifierNotes in item-helpers.js (it is
 // read by the stylist's LOOK FACTS and the trip packer too); re-exported so
 // existing importers keep working.
@@ -651,7 +651,7 @@ export function sampleClosetItems({
   // (same L3-aware test the "No/Only Skirts" chips use); Dresses OR'd in
   // because a dress also makes legwear useful.
   const boostHosiery = coolOrCold && pool.some(it =>
-    it.category === "Dresses" || FILTER_TYPES.skirts.match(it)
+    (it.category === "Dresses" || FILTER_TYPES.skirts.match(it)) && !isMaxiHem(it)
   );
 
 

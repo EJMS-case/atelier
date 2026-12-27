@@ -25,7 +25,7 @@ them whole.
 npm install        # dependencies (the session-start hook does this for you on the web)
 npm run dev        # local dev server
 npm run build      # production build + service-worker cache stamp
-npm test           # full suite (59 suites, no network)
+npm test           # full suite (61 suites, no network)
 npm run test:taxonomy   # any single suite; see package.json for the list
 npm run smoke      # build, then a blank-screen check AND the signed-in render walk
 npm run test:render     # just the render walk (63 steps, headless, mocked REST)
@@ -158,6 +158,16 @@ Conventions worth knowing:
   from a captured `items` after an `await`. An `sb` read that a save builds on
   throws on failure; a `user_settings` list a screen saves whole goes through
   `useSettingCopy` (`lib/settingCopy.js`) with a function of the current value.
+- **Never stockings under a maxi skirt, maxi dress or gown** (owner,
+  2026-12-27: "This is a hard rule!"). `isMaxiHem` / `withoutMaxiStockings` in
+  `item-helpers.js` are the one reader and the one fix; every builder of a look
+  runs it. The cut-out skirt is her exception to add by hand: the app never
+  adds stockings there, and never criticises hers.
+- **Style Me's looks get a second look before she sees them**
+  (`utils/second-look.js`, 2026-12-27): scored on `SCORE_SCALE`, fixed once
+  when under 8. It must keep the generation's model, tool, effort and leading
+  blocks, or the whole closet is re-sent. It may improve a look, never cost
+  her one: anything unsound ships the original.
 - **Navigation is fixed (owner, 2026-09-17): ATELIER = Home; the closet
   chip's NAME opens the closet grid and the ▼ beside it opens the switcher;
   every top-level Back lands on Home.** The nav is Style Me · Planner ·

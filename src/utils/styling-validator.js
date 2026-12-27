@@ -10,8 +10,9 @@ import { STYLE_ME_LAST_KEY } from "../features/profile/learningHealth.js";
 import { invokeToolRaw, invokeToolStream } from "../lib/ai/toolUse.js";
 import { LooksResponseSchema, LooksTool } from "../lib/ai/schemas.js";
 import { logAiError } from "../lib/ai/logError.js";
+import { composeSecondLook, readScore, SECOND_LOOK_BAR, SECOND_LOOK_MS } from "./second-look.js";
 import { coerceLooksShape as coerceLooksShapeCore, unescapeJsonStringPrefix } from "./coerce-shapes.js";
-import { getSleeveType, isBootItem, isBlazerItem, isCompleteSetItem, isHosieryItem, leavesLegBare, isSandalFormItem, isStatementPiece, classifierNotes, itemIdIndex, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, isSkirtOrDressItem } from "./item-helpers.js";
+import { getSleeveType, isBootItem, isBlazerItem, isCompleteSetItem, isHosieryItem, isMaxiHem, withoutMaxiStockings, leavesLegBare, isSandalFormItem, classifierNotes, itemIdIndex, WEATHER_HEAVY_RE, WEATHER_WINTER_ONLY_RE, LIGHT_OUTER_RE, HEAVY_OUTER_RE, HEAVY_COAT_RE, isLightCardigan, readKnitWeight, isSkirtOrDressItem } from "./item-helpers.js";
 import { weatherMatches } from "../constants/taxonomy.js";
 import { explainFilterViolation, matchesActiveInclude, activeIncludeTypes } from "./style-filters.js";
 import { MODEL_TOP, MODEL_STRONG } from "../constants/models.js";
@@ -383,6 +384,8 @@ function checkHeroDiversity(response, idMap, allItems) {
   return failures;
 }
 
+const isStructuralBalance = (message) => /\d+ (Shoes|Bottoms) items/.test(message);
+
 /**
  * Check 9: Category balance — max items per category to prevent stacking (e.g. 4 shoes).
  */
@@ -699,12 +702,18 @@ function checkCoordSets(response, idMap, allItems) {
  * accessory, so this is registered as droppable — the salvage removes the
  * tights and ships the look rather than erroring (owner's standing rule).
  */
-function checkHosieryPairing(response, idMap, allItems) {
+function checkHosieryPairing(response, idMap, allItems, forceIncludeIds = []) {
   const failures = [];
+  const named = new Set(forceIncludeIds);
   response.looks.forEach((look, i) => {
     const resolved = resolveLookItems(look, idMap, allItems);
     const hosiery = resolved.find(isHosieryItem);
     if (!hosiery) return;
+    // Her words, 2026-12-27: never under a maxi (item-helpers isMaxiHem).
+    if (withoutMaxiStockings(resolved, named) !== resolved) {
+      failures.push(`Look ${i + 1} puts stockings "${hosiery.name}" under a maxi hem — she never wears stockings with a maxi skirt or dress. Drop it.`);
+      return;
+    }
     // Nothing on the lower half yet is a missing piece (checkLowerHalf says
     // so), not hosiery under trousers.
     if (!resolved.some(it => ["dress", "lower"].includes(getGarmentRole(it)))) return;
@@ -780,19 +789,6 @@ function checkCompleteSets(response, idMap, allItems) {
 }
 
 /**
- * Check 13: One statement piece per look. The styling-system rule already
- * says "one focal point" but the AI doesn't always honor it; this enforces
- * it. A statement = a non-solid pattern OR explicit heavy embellishment
- * (sequin, embroidered, lace, beaded, brocade, jacquard, metallic). Texture
- * cues (satin sheen, fringe, suede) DON'T count — they're accents, not
- * statements, and counting them would block normal tonal layering.
- *
- * The detector itself (isStatementPiece + STATEMENT_PATTERNS) is shared with
- * the trip packer and lives in item-helpers.js. Note this check deliberately
- * calls it WITHOUT the packer's `fringeCounts` option — fringe stays an
- * accent, not a statement, for HC8.
- */
-/**
  * Tank layering (SOFT). Tanks were un-banned for the dressy occasions on
  * 2026-08-06 (owner: "they're great under blazers… I'd rather it focus on the
  * notes"), with one accepted opening: nothing stopped a solo tank from
@@ -820,23 +816,6 @@ function checkTankLayering(response, idMap, allItems, occasion) {
     const hasLayer = resolved.some(it => it.category === "Outerwear" || it.category === "Knits");
     if (!hasLayer) {
       failures.push(`Look ${i + 1} styles tank "${tank.name}" as the only visible top — for ${occasion}, tanks read best layered under a blazer, jacket, or knit (see the piece's own notes). Add a layer or pick a different top.`);
-    }
-  });
-  return failures;
-}
-
-function checkStatementCount(response, idMap, allItems) {
-  const failures = [];
-  response.looks.forEach((look, i) => {
-    const resolved = resolveLookItems(look, idMap, allItems);
-
-    // Hosiery never counts as the look's statement — micro-fishnet tights
-    // carry pattern "fishnet", but legwear is a supporting layer by
-    // definition; counting it would block a printed skirt + fishnets pairing.
-    const statements = resolved.filter(it => isStatementPiece(it) && !isHosieryItem(it));
-    if (statements.length > 1) {
-      const names = statements.map(s => `"${s.name}"`).join(", ");
-      failures.push(`Look ${i + 1} has ${statements.length} statement pieces (${names}) — only ONE per look. Pair the most important one with quiet neutrals; swap the rest for solids.`);
     }
   });
   return failures;
@@ -895,7 +874,7 @@ function checkShoulderCoverage(response, idMap, allItems, occasion) {
  * requirement caps at the candidate count (cross-look duplicates stay
  * banned, so 1 candidate can only ever satisfy 1 look).
  */
-function checkIncludeToggles(response, idMap, allItems, activeExclusions, occasionSlots, weather) {
+function checkIncludeToggles(response, idMap, allItems, activeExclusions, occasionSlots, weather, forceIncludeIds = []) {
   const types = activeExclusions?.length ? activeIncludeTypes(activeExclusions) : [];
   if (types.length === 0) return [];
   const failures = [];
@@ -903,10 +882,10 @@ function checkIncludeToggles(response, idMap, allItems, activeExclusions, occasi
   for (const t of types) {
     const candidates = eligibleIncludeShortIds(t, idMap, allItems, { occasionSlots, weather, activeExclusions });
     if (candidates.length === 0) continue; // nothing to include — never fail over it
-    // Stockings need a skirt or a dress to go under (checkHosieryPairing).
-    // With none in the inventory the toggle cannot be met, and demanding it
+    // Stockings need a skirt or a dress to go under, and never a maxi
+    // (checkHosieryPairing). With none in the inventory the toggle cannot be met, and demanding it
     // loops every retry into the hosiery check — never fail over that.
-    if (t.group === "legwear" && !inventoryHasSkirtOrDress(idMap, allItems)) continue;
+    if (t.group === "legwear" && !inventoryHasStockingHem(idMap, allItems)) continue;
 
     const lacking = [];
     let satisfied = 0;
@@ -915,7 +894,10 @@ function checkIncludeToggles(response, idMap, allItems, activeExclusions, occasi
         const resolved = resolveLookItem(item, idMap, allItems);
         return resolved && t.match(resolved);
       });
-      if (has) satisfied++;
+      // The maxi she named outranks the toggle: that look goes bare-legged.
+      const namedMaxi = t.group === "legwear" && resolveLookItems(look, idMap, allItems)
+        .some(it => isMaxiHem(it) && forceIncludeIds.includes(it.id));
+      if (has || namedMaxi) satisfied++;
       else lacking.push(i);
     });
 
@@ -923,7 +905,7 @@ function checkIncludeToggles(response, idMap, allItems, activeExclusions, occasi
     const required = Math.min(response.looks.length, candidates.length);
     for (const i of lacking.slice(0, Math.max(0, required - satisfied))) {
       const how = t.group === "legwear"
-        ? "Build the look on a skirt or a dress (hosiery never goes with full-length trousers) and add one pair"
+        ? "Build the look on a mini or midi skirt or dress (hosiery never goes with full-length trousers or a maxi) and add one pair"
         : "In heat, pick the lightest and style it worn open or over the shoulders";
       failures.push(`Look ${i + 1} must include a ${t.label.replace(/s$/, "")} — her "Include ${t.label}" toggle is ON (a direct instruction, not a suggestion). Eligible: ${candidates.slice(0, 8).join(", ")}. ${how}.`);
     }
@@ -931,9 +913,12 @@ function checkIncludeToggles(response, idMap, allItems, activeExclusions, occasi
   return failures;
 }
 
-function inventoryHasSkirtOrDress(idMap, allItems) {
+function inventoryHasStockingHem(idMap, allItems) {
   const byId = itemIdIndex(allItems);
-  return Object.values(idMap).some(realId => isSkirtOrDressItem(byId.get(String(realId))));
+  return Object.values(idMap).some(realId => {
+    const it = byId.get(String(realId));
+    return isSkirtOrDressItem(it) && !isMaxiHem(it);
+  });
 }
 
 // A completion that has to CHOOSE a piece prefers one that is not resting this
@@ -993,8 +978,7 @@ export function runAllChecks(response, idMap, allItems, activeExclusions, occasi
   // aesthetics). Soft failures never trigger retries; they only inform the
   // corrective prompt when a retry happens for a hard reason.
   checkCategoryBalance(response, idMap, allItems, weather).forEach(f => {
-    const structural = /\d+ (Shoes|Bottoms) items/.test(f);
-    allFailures.push({ type: "category_balance", message: f, hard: structural });
+    allFailures.push({ type: "category_balance", message: f, hard: isStructuralBalance(f) });
   });
   allFailures.push(...checkWeatherCompliance(response, idMap, allItems, weather, forceIncludeIds, activeExclusions).map(f => ({ type: "weather", message: f, hard: true })));
   // Include-mode toggles ("Include Blazers") are direct instructions — every
@@ -1002,21 +986,14 @@ export function runAllChecks(response, idMap, allItems, activeExclusions, occasi
   // (owner 2026-08-19: "I selected it, not as a suggestion"). Hard, like
   // checkShoes: a MISSING-piece failure with its own add-salvage
   // (salvageByAddingIncludes), so it can complete a look instead of walling.
-  allFailures.push(...checkIncludeToggles(response, idMap, allItems, activeExclusions, occasionSlots, weather).map(f => ({ type: "include_toggle", message: f, hard: true })));
+  allFailures.push(...checkIncludeToggles(response, idMap, allItems, activeExclusions, occasionSlots, weather, forceIncludeIds).map(f => ({ type: "include_toggle", message: f, hard: true })));
   allFailures.push(...checkShoes(response, idMap, allItems, occasion).map(f => ({ type: "shoes", message: f, hard: true })));
   allFailures.push(...checkBag(response, idMap, allItems, occasion, occasionSlots).map(f => ({ type: "bag", message: f, hard: false })));
   allFailures.push(...checkCoordSets(response, idMap, allItems).map(f => ({ type: "coord_sets", message: f, hard: true })));
   allFailures.push(...checkDressStyling(response, idMap, allItems).map(f => ({ type: "dress_styling", message: f, hard: true })));
-  allFailures.push(...checkHosieryPairing(response, idMap, allItems).map(f => ({ type: "hosiery", message: f, hard: true })));
+  allFailures.push(...checkHosieryPairing(response, idMap, allItems, forceIncludeIds).map(f => ({ type: "hosiery", message: f, hard: true })));
   allFailures.push(...checkCompleteSets(response, idMap, allItems).map(f => ({ type: "complete_sets", message: f, hard: true })));
   allFailures.push(...checkRequestedItems(response, idMap, forceIncludeIds).map(f => ({ type: "requested_items", message: f, hard: true })));
-  // Statement count (HC8) is now SOFT: pattern-stacking is a taste call, and
-  // the metadata-driven statement detector has false positives (auto-detected
-  // patterns, embellishment keywords in notes). Killing a whole generation —
-  // or silently dropping a look in salvage — over "two prints" was worse than
-  // showing the look. The prompt still teaches one-statement; a soft failure
-  // still steers any retry triggered by a real (hard) problem.
-  allFailures.push(...checkStatementCount(response, idMap, allItems).map(f => ({ type: "statement_count", message: f, hard: false })));
   allFailures.push(...checkTankLayering(response, idMap, allItems, occasion).map(f => ({ type: "tank_layering", message: f, hard: false })));
   // Office coverage is her PREFERENCE, held in every weather, and soft by her
   // instruction — it steers retries, it never walls a generation.
@@ -1204,6 +1181,27 @@ export function salvageBySwappingItems(parsed, failures, idMap, allItems, ctx = 
 
     const offenderRole = getGarmentRole(resolveLookItem(look.items[idx], idMap, allItems));
     const slot = ROLE_TO_SLOT[offenderRole];
+    if (f.type === "hosiery") {
+      // Stockings under a maxi. When she asked for stockings the hem gives
+      // way; otherwise a bag takes their place, so a three-piece look stays one.
+      const at = (sid) => itemIdIndex(allItems).get(String(idMap?.[sid] || sid));
+      const maxiIdx = look.items.findIndex(it => isMaxiHem(resolveLookItem(it, idMap, allItems)));
+      if (maxiIdx === -1) continue;
+      const asked = activeExclusions.length > 0 && matchesActiveInclude(resolveLookItem(look.items[idx], idMap, allItems), activeExclusions);
+      const maxiRole = getGarmentRole(at(cleanLookItemId(look.items[maxiIdx])));
+      const swapAt = asked ? maxiIdx : idx;
+      const next = asked
+        ? candidatesFor("lower_half").find(id => !usedShortIds.has(id) && getGarmentRole(at(id)) === maxiRole && isSkirtOrDressItem(at(id)) && !isMaxiHem(at(id)))
+        : look.items.length <= 3 && !look.items.some(it => resolveLookItem(it, idMap, allItems)?.category === "Bags")
+          ? freshFirst(Object.keys(idMap).filter(id => at(id)?.category === "Bags"), restingSetOf(ctx))
+              .find(id => !usedShortIds.has(id) && !itemViolatesContext(id, idMap, allItems, { weather, activeExclusions, occasionSlots, forceIncludeIds }))
+          : null;
+      if (!next) continue;
+      look.items[swapAt] = { id: next, role: asked ? (look.items[swapAt].role || "supporting") : "finishing" };
+      usedShortIds.add(next);
+      swappedAny = true;
+      continue;
+    }
     if (!slot) continue;   // optional piece — the drop salvage handles it
 
     // Like-for-like only. The lower_half slot legitimately accepts both a
@@ -1236,7 +1234,7 @@ export function salvageBySwappingItems(parsed, failures, idMap, allItems, ctx = 
 // contradiction), add an unused, occasion/weather/exclusion-eligible shoe and
 // keep the addition only if the completed look re-validates clean.
 export function salvageByAddingShoes(parsed, failures, idMap, allItems, ctx = {}) {
-  const { activeExclusions = [], occasionSlots = {}, occasion = "Work", weather = "", onlyRescueIds = [] } = ctx;
+  const { activeExclusions = [], occasionSlots = {}, occasion = "Work", weather = "", onlyRescueIds = [], forceIncludeIds = [] } = ctx;
   if (!parsed?.looks?.length) return null;
 
   const shoeFailures = failures.filter(f => f.hard && f.type === "shoes");
@@ -1274,7 +1272,7 @@ export function salvageByAddingShoes(parsed, failures, idMap, allItems, ctx = {}
       // problems went beyond the missing shoes. (forceIncludeIds is
       // deliberately [] here: that check is response-wide and the caller's
       // full recheck re-verifies it.)
-      const check = runAllChecks({ looks: [candidateLook] }, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, [], onlyRescueIds);
+      const check = runAllChecks({ looks: [candidateLook] }, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
       if (!check.some(f => f.hard)) {
         looks[idx] = candidateLook;
         usedShortIds.add(shortId);
@@ -1294,7 +1292,7 @@ export function salvageByAddingShoes(parsed, failures, idMap, allItems, ctx = {}
 // layer first, then its shoe — its per-look recheck therefore tolerates a
 // still-pending shoes failure (the shoe salvage completes it next).
 export function salvageByAddingIncludes(parsed, failures, idMap, allItems, ctx = {}) {
-  const { activeExclusions = [], occasionSlots = {}, occasion = "Work", weather = "", onlyRescueIds = [] } = ctx;
+  const { activeExclusions = [], occasionSlots = {}, occasion = "Work", weather = "", onlyRescueIds = [], forceIncludeIds = [] } = ctx;
   if (!parsed?.looks?.length) return null;
   if (!failures.some(f => f.hard && f.type === "include_toggle")) return null;
 
@@ -1324,7 +1322,7 @@ export function salvageByAddingIncludes(parsed, failures, idMap, allItems, ctx =
       for (const shortId of candidates) {
         if (usedShortIds.has(shortId)) continue;
         const candidateLook = { ...look, items: [...look.items, { id: shortId, role: "supporting" }] };
-        const check = runAllChecks({ looks: [candidateLook] }, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, [], onlyRescueIds);
+        const check = runAllChecks({ looks: [candidateLook] }, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
         if (!check.some(f => f.hard && f.type !== "shoes")) {
           looks[idx] = candidateLook;
           usedShortIds.add(shortId);
@@ -1665,7 +1663,10 @@ function coerceLooksShapeLogged(input) {
  *   screen. Steps this function emits: "stylist" { attempt, model } as a request
  *   goes out, "first-token" when the first streamed delta lands, "validating"
  *   when a response is complete, "retry" { attempt, reason } at the top of a
- *   second pass, "stalled" { attempt, model, stalled } when the watchdog gave up.
+ *   second pass, "judging" as the second look goes out, "stalled" { attempt, model, stalled } when the watchdog gave up.
+ * @param {Object}    [params.secondLook]  - set to have every look read once more on
+ *   Evaluate's scale before she sees it (utils/second-look.js):
+ *   { facts: (items) => string }. Streamed looks are then held, not shown.
  * @param {number}    [params.sheetMs]     - how long the contact sheets took (for the timing row)
  * @param {Object}    [params.watchdog]    - { idleMs, totalMs } overrides for the request watchdog
  *   (toolUse.js IDLE_MS / TOTAL_MS). Tests use it to prove the stall path in
@@ -1681,10 +1682,13 @@ export async function generateValidatedLooks(params) {
   // prompt or a look (those already have their own :validation / :schema rows).
   const { occasion = "Work", weather = "", idMap = {}, contactSheets = [], sheetMs = null } = params;
   const started = Date.now();
-  const trace = { attempts: [], outcome: "threw" };
+  const trace = { attempts: [], outcome: "threw", held: [], heldShort: [], judge: [] };
   try {
     return await runValidatedLooks(params, trace);
   } catch (e) {
+    // Looks held back for the second look are complete and passed the stream
+    // gate; when the rest of the tap fails she gets them, not an error.
+    for (const look of trace.held) params.onLook?.(look);
     if (trace.outcome === "threw") {
       trace.outcome = e?.name === "ValidationError" ? "validation_failed"
         : e?.stalled ? "stalled"
@@ -1703,7 +1707,7 @@ export async function generateValidatedLooks(params) {
       localStorage.setItem(STYLE_ME_LAST_KEY, JSON.stringify({
         at: new Date().toISOString(), occasion, weather,
         inputTokens: u.input_tokens || 0, cacheRead: u.cache_read_input_tokens || 0, cacheWrite: u.cache_creation_input_tokens || 0,
-        firstTokenMs: a0.firstTokenMs ?? null, rested: trace.rested ?? null, outcome: trace.outcome,
+        firstTokenMs: a0.firstTokenMs ?? null, secondLook: trace.judge, rested: trace.rested ?? null, outcome: trace.outcome,
       }));
     } catch { /* no storage (tests, private mode) */ }
     logAiError("stylist_outfit:timing", {
@@ -1713,6 +1717,8 @@ export async function generateValidatedLooks(params) {
       sheets: contactSheets.length,
       sheetMs,
       attempts: trace.attempts,
+      // One entry per look read a second time: { score, outcome, ms, usage }.
+      secondLook: trace.judge,
       // Pieces a shipped look used while sitting out this tap: the rotation
       // is a request line now, not a removal, so repetition is measured.
       rested: trace.rested ?? null,
@@ -1747,6 +1753,7 @@ async function runValidatedLooks({
   // The researched trend brief's text: what a completion step reaches for
   // when it has to choose a piece (completeHemShoes).
   trendText = "",
+  secondLook = null,
 }, trace) {
   let lastFailures = [];
   let lastParsed = null;
@@ -1763,7 +1770,149 @@ async function runValidatedLooks({
   // salvage step that made the looks shippable.
   const restingShort = new Set(restShortIds);
   const completionCtx = { activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds, trendText, restingShortIds: restingShort };
-  const ship = (p, how = "ok") => {
+  // The office layer, then the shoe under the hem: what every look gets last.
+  const finishLooks = (p) => {
+    const layered = completeOfficeCoverage(p, idMap, allItems, completionCtx) || p;
+    return completeHemShoes(layered, idMap, allItems, completionCtx) || layered;
+  };
+
+  // Stockings under a maxi come straight off, before the checks: a retry
+  // costs her seconds to fix what taking one piece away fixes. When she asked
+  // for stockings, or the look would fall under three pieces, the checks and
+  // salvage decide instead. The card stops describing them.
+  const namedSet = new Set(forceIncludeIds);
+  const dropMaxiStockings = (p) => {
+    for (const look of p?.looks || []) {
+      if (!Array.isArray(look.items)) continue;
+      const worn = resolveLookItems(look, idMap, allItems);
+      const kept = withoutMaxiStockings(worn, namedSet);
+      if (kept === worn || kept.length < 3) continue;
+      const off = worn.filter(it => !kept.includes(it));
+      if (activeExclusions.length > 0 && off.some(it => matchesActiveInclude(it, activeExclusions))) continue;
+      look.items = look.items.filter(li => !off.includes(resolveLookItem(li, idMap, allItems)));
+      for (const k of ["rationale", "silhouette", "focal_point", "color_strategy", "texture_story"]) {
+        look[k] = String(look[k] || "").split(/(?<=[.!?])\s+/).filter(s => !/\b(tights|stockings?|hosiery|fishnets?)\b/i.test(s)).join(" ");
+      }
+    }
+    return p;
+  };
+
+  // What attempt 0 sends ahead of the request, and the second look repeats
+  // byte for byte: preamble, inventory, contact sheets (two breakpoints).
+  const prefixBlocks = (withSheets) => {
+    const blocks = [];
+    if (staticPreamble) {
+      blocks.push({
+        type: "text",
+        text: staticPreamble,
+        cache_control: { type: "ephemeral" },
+      });
+    }
+    const inventoryBlocks = [];
+    if (inventoryText) inventoryBlocks.push({ type: "text", text: inventoryText });
+    // Contact sheets are heavy (~1.5K vision tokens each, often 2–3 sheets per
+    // closet). They give the model real color / texture / silhouette context
+    // on attempt 0; on retries the failure list is a text correction and the
+    // model already saw the imagery — resending it just inflates cost without
+    // changing the kind of fix the retry needs.
+    if (withSheets && contactSheets.length > 0) {
+      for (const dataUri of contactSheets) {
+        inventoryBlocks.push({
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: "image/jpeg",
+            data: dataUri.replace(/^data:image\/jpeg;base64,/, ""),
+          },
+        });
+      }
+      inventoryBlocks.push({
+        type: "text",
+        text: "The contact sheet images above show every wardrobe item as a labeled thumbnail. Each ID (W001, W002…) matches the text inventory. USE THESE VISUALS to assess actual colors, textures, patterns, fabric weight, and silhouette when selecting items and building looks. Trust what you SEE in the photos over the text descriptions when they conflict.",
+      });
+    }
+    if (inventoryBlocks.length) {
+      inventoryBlocks[inventoryBlocks.length - 1] = { ...inventoryBlocks[inventoryBlocks.length - 1], cache_control: { type: "ephemeral" } };
+      blocks.push(...inventoryBlocks);
+    }
+    return blocks;
+  };
+
+  // ── The second look (utils/second-look.js) ──
+  // Every look in `p` is read at once; the changes are then taken one at a
+  // time, so two looks can never land on the same piece. A changed look has to
+  // pass everything a built one does, or the original ships. A read that
+  // fails or runs long also ships the original: this step can only improve a
+  // look, never cost her one.
+  const takeSecondLook = async (p) => {
+    if (!secondLook || !p?.looks?.length) return p;
+    onProgress?.({ step: "judging", detail: { looks: p.looks.length } });
+    const byId = itemIdIndex(allItems);
+    const pieceOf = (sid) => byId.get(String(idMap[sid]));
+    const idsOf = (look) => (look.items || []).map(cleanLookItemId);
+    const forced = new Set(forceIncludeIds);
+    const verdicts = await Promise.all(p.looks.map(async (look, i) => {
+      const started = Date.now();
+      const rec = { score: null, outcome: "no_verdict", ms: null, usage: null };
+      let fixed = null;
+      try {
+        const ids = idsOf(look);
+        let facts = "";
+        try { facts = secondLook.facts?.(resolveLookItems(look, idMap, allItems)) || ""; } catch { /* the read stands without them */ }
+        const prompt = composeSecondLook({
+          pieces: ids.map(id => ({ id, name: pieceOf(id)?.name || "" })),
+          rationale: look.rationale, facts,
+          taken: p.looks.flatMap((l, j) => (j === i ? [] : idsOf(l))).filter(id => !forced.has(idMap[id])),
+          keep: ids.filter(id => forced.has(idMap[id])),
+        });
+        const res = await invokeToolRaw({
+          apiKey, model: PRIMARY_MODEL, maxTokens: 6000, outputConfig: { effort: "low" }, tool: LooksTool,
+          content: [
+            ...prefixBlocks(true),
+            { type: "text", text: dynamicBody, cache_control: { type: "ephemeral" } },
+            { type: "text", text: prompt },
+          ],
+          totalMs: watchdog.judgeMs ?? SECOND_LOOK_MS,
+        });
+        rec.usage = res.usage;
+        const input = res.toolBlock ? coerceLooksShapeLogged(res.toolBlock.input) : null;
+        rec.score = readScore(res.toolBlock?.input);
+        if (rec.score != null) {
+          rec.outcome = rec.score >= SECOND_LOOK_BAR ? "kept" : "no_fix";
+          const shape = rec.score < SECOND_LOOK_BAR && input ? LooksResponseSchema.safeParse(input) : null;
+          if (shape?.success && shape.data.looks.length) fixed = dropMaxiStockings(normalizeResponse({ looks: [shape.data.looks[0]] })).looks[0];
+        }
+      } catch (e) {
+        rec.outcome = e?.stalled ? "timeout" : "error";
+      }
+      rec.ms = Date.now() - started;
+      trace.judge.push(rec);
+      return { rec, fixed };
+    }));
+
+    let out = p;
+    verdicts.forEach(({ rec, fixed }, i) => {
+      if (!fixed) return;
+      const before = idsOf(out.looks[i]);
+      const after = idsOf(fixed);
+      const added = after.filter(id => !before.includes(id));
+      const reject = (why) => { rec.outcome = `rejected:${why}`; };
+      if (!added.length && after.length === before.length) return reject("same");
+      if (after.some(id => !pieceOf(id))) return reject("unknown_piece");
+      if (before.some(id => forced.has(idMap[id]) && !after.includes(id))) return reject("dropped_her_piece");
+      if (added.some(id => restingShort.has(id))) return reject("resting");
+      const elsewhere = new Set(out.looks.flatMap((l, j) => (j === i ? [] : idsOf(l))));
+      if (added.some(id => elsewhere.has(id) && !forced.has(idMap[id]))) return reject("in_other_look");
+      const next = finishLooks({ ...out, looks: out.looks.map((l, j) => (j === i ? { ...fixed, occasion: l.occasion } : l)) });
+      const hard = runAllChecks(next, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds).find(f => f.hard);
+      if (hard) return reject(hard.type);
+      out = next;
+      rec.outcome = "changed";
+    });
+    return out;
+  };
+
+  const ship = async (p, how = "ok") => {
     trace.outcome = how;
     const completed = completeOfficeCoverage(p, idMap, allItems, completionCtx);
     if (completed) {
@@ -1774,12 +1923,27 @@ async function runValidatedLooks({
     // so it reads the look she will actually see.
     const hemmed = completeHemShoes(completed || p, idMap, allItems, completionCtx);
     if (hemmed) logAiError("stylist_outfit:hem_shoe", { occasion, weather }, "swapped a bootie under a hem for a shoe that keeps the leg long");
+    const final = await takeSecondLook(hemmed || completed || p);
+    trace.held = [];
     // Counted on the look she will SEE — after every completion step.
-    trace.rested = ((hemmed || completed || p)?.looks || []).reduce((n, l) => n + (l.items || []).filter(i => restingShort.has(cleanLookItemId(i))).length, 0);
+    trace.rested = (final?.looks || []).reduce((n, l) => n + (l.items || []).filter(i => restingShort.has(cleanLookItemId(i))).length, 0);
     // #231 shipped this line as `finish(...)` — the helper calling itself —
     // so every generation that PASSED validation died in a stack overflow
     // after its looks had streamed. resolveIds is what it always meant.
-    return resolveIds(hemmed || completed || p, idMap, occasion);
+    return resolveIds(final, idMap, occasion);
+  };
+
+  // The connection can drop after the look itself arrived whole. Those looks
+  // passed the stream gate, so they go on instead of being built again.
+  // They take the full checks first; a set that fails one is only what the
+  // retry and the salvage steps have to work from.
+  const heldAll = () => {
+    if (!trace.heldShort.length || lastParsed) return false;
+    const held = { looks: structuredClone(trace.heldShort) };
+    const failures = runAllChecks(held, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
+    if (held.looks.length >= lookCount && !failures.some(f => f.hard)) return true;
+    lastParsed = held;
+    return false;
   };
 
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
@@ -1826,42 +1990,9 @@ async function runValidatedLooks({
     //   the request (uncached: her words, this tap's rotation, the seed).
     // Before 2026-12-08 the inventory rode the request, reshuffled per tap,
     // and a tap paid ~31k uncached tokens (open item 2.2).
-    const messageContent = [];
-    if (staticPreamble) {
-      messageContent.push({
-        type: "text",
-        text: staticPreamble,
-        cache_control: { type: "ephemeral" },
-      });
-    }
-    const inventoryBlocks = [];
-    if (inventoryText) inventoryBlocks.push({ type: "text", text: inventoryText });
-    // Contact sheets are heavy (~1.5K vision tokens each, often 2–3 sheets per
-    // closet). They give the model real color / texture / silhouette context
-    // on attempt 0; on retries the failure list is a text correction and the
-    // model already saw the imagery — resending it just inflates cost without
-    // changing the kind of fix the retry needs.
-    if (attempt === 0 && contactSheets.length > 0) {
-      for (const dataUri of contactSheets) {
-        inventoryBlocks.push({
-          type: "image",
-          source: {
-            type: "base64",
-            media_type: "image/jpeg",
-            data: dataUri.replace(/^data:image\/jpeg;base64,/, ""),
-          },
-        });
-      }
-      inventoryBlocks.push({
-        type: "text",
-        text: "The contact sheet images above show every wardrobe item as a labeled thumbnail. Each ID (W001, W002…) matches the text inventory. USE THESE VISUALS to assess actual colors, textures, patterns, fabric weight, and silhouette when selecting items and building looks. Trust what you SEE in the photos over the text descriptions when they conflict.",
-      });
-    }
-    if (inventoryBlocks.length) {
-      inventoryBlocks[inventoryBlocks.length - 1] = { ...inventoryBlocks[inventoryBlocks.length - 1], cache_control: { type: "ephemeral" } };
-      messageContent.push(...inventoryBlocks);
-    }
-    messageContent.push({ type: "text", text: dynamicText });
+    const messageContent = prefixBlocks(attempt === 0);
+    // The second look re-sends the request, so attempt 0 caches it too.
+    messageContent.push({ type: "text", text: dynamicText, ...(secondLook && attempt === 0 ? { cache_control: { type: "ephemeral" } } : {}) });
 
     // Tool-use call — Claude is forced to invoke LooksTool, response arrives
     // as a single tool_use content block with `input` matching the schema.
@@ -1916,7 +2047,7 @@ async function runValidatedLooks({
             for (let idx = streamedCount; idx < found.length; idx++) {
               const rawLook = found[idx];
               // Quick per-look structural validation before surfacing.
-              const candidate = normalizeResponse({ looks: [rawLook] });
+              const candidate = dropMaxiStockings(normalizeResponse({ looks: [rawLook] }));
               const cFailures = [
                 ...checkStructure(candidate),
                 ...checkItemsExist(candidate, idMap),
@@ -1934,7 +2065,7 @@ async function runValidatedLooks({
                 // terminal validation by design, so without this a blazer-less
                 // look would reach the screen despite the toggle. Held-back
                 // looks can still ship completed via salvageByAddingIncludes.
-                ...checkIncludeToggles(candidate, idMap, allItems, activeExclusions, occasionSlots, weather),
+                ...checkIncludeToggles(candidate, idMap, allItems, activeExclusions, occasionSlots, weather, forceIncludeIds),
                 // 2026-08-07: the gate must cover every NON-NEGOTIABLE hard
                 // check, because a streamed look survives even a terminal
                 // validation failure (App keeps shown looks instead of an
@@ -1948,7 +2079,9 @@ async function runValidatedLooks({
                 ...checkNoDuplicates(candidate, idMap, forceIncludeIds),
                 ...checkCoordSets(candidate, idMap, allItems),
                 ...checkCompleteSets(candidate, idMap, allItems),
-                ...checkHosieryPairing(candidate, idMap, allItems),
+                ...checkHosieryPairing(candidate, idMap, allItems, forceIncludeIds),
+                // Two pairs of shoes or two bottoms can't be worn together.
+                ...checkCategoryBalance(candidate, idMap, allItems, weather).filter(isStructuralBalance),
                 // One look asked for: it is the one that owes her the piece
                 // she named. (With several, another look may carry it.)
                 ...(lookCount === 1 ? checkRequestedItems(candidate, idMap, forceIncludeIds) : []),
@@ -1966,9 +2099,13 @@ async function runValidatedLooks({
                 const layered = completeOfficeCoverage(candidate, idMap, allItems, { ...completionCtx, usedShortIds: streamedIds }) || candidate;
                 const toShow = completeHemShoes(layered, idMap, allItems, { ...completionCtx, usedShortIds: streamedIds }) || layered;
                 const newIds = (toShow.looks[0]?.items || []).map(cleanLookItemId);
+                if (secondLook) trace.heldShort.push(structuredClone(toShow.looks[0]));
                 const resolved = resolveIds(toShow, idMap, occasion);
                 newIds.forEach(id => streamedIds.add(id)); // short IDs for cross-look dupe check
-                onLook(resolved.looks[0]);
+                // With a second look to come she sees nothing yet; held, in
+                // case the rest of the tap fails.
+                if (secondLook) trace.held.push(resolved.looks[0]);
+                else onLook(resolved.looks[0]);
               }
             }
             streamedCount = found.length;
@@ -2003,6 +2140,7 @@ async function runValidatedLooks({
     } catch (e) {
       rec.totalMs = rec.totalMs ?? (Date.now() - attemptStarted);
       rec.outcome = e.stalled ? "stalled" : "http";
+      if (heldAll()) return ship({ looks: trace.heldShort }, "stream_dropped");
       // A stalled non-streaming call already wrote its :stalled row in toolUse.
       if (!e.stalled) logAiError("stylist_outfit:http", { attempt, status: e.status }, e);
       if (e.stalled) onProgress?.({ step: "stalled", detail: { attempt, model, stalled: e.stalled } });
@@ -2026,6 +2164,10 @@ async function runValidatedLooks({
     rec.totalMs = rec.totalMs ?? (Date.now() - attemptStarted);
 
     if (!toolBlock) {
+      if (heldAll()) {
+        rec.outcome = "stream_dropped";
+        return ship({ looks: trace.heldShort }, "stream_dropped");
+      }
       // The tool is already steered (forced where the model allows it, the
       // TOOL_STEER line where it does not) — no need to echo an error on
       // retry. A clean attempt on the next round avoids confusing the model
@@ -2052,6 +2194,8 @@ async function runValidatedLooks({
     // surface the explanation rather than retrying into something forced.
     if (coerced?.no_viable_looks === true) {
       rec.outcome = "no_viable_looks";
+      // One she could have been shown is already in hand: that is the answer.
+      if (trace.heldShort.length) return ship({ looks: trace.heldShort }, "held_look");
       trace.outcome = "no_viable_looks";
       return {
         looks: [],
@@ -2075,7 +2219,7 @@ async function runValidatedLooks({
     // Normalize the response to the old-format callers expect. Side effect:
     // sets parsed.__strippedInvalidIds so the next retry can warn the model
     // about hallucinated IDs without echoing them back.
-    let parsed = normalizeResponse(shapeCheck.data);
+    let parsed = dropMaxiStockings(normalizeResponse(shapeCheck.data));
     lastStrippedCount = parsed.__strippedInvalidIds || 0;
 
     // Run all validation checks
@@ -2208,7 +2352,7 @@ async function runValidatedLooks({
   // salvage so a look missing both gets layer first, then shoe.
   if (lastParsed?.looks?.length && lastFailures.some(f => f.hard && f.type === "include_toggle")) {
     const completed = salvageByAddingIncludes(lastParsed, lastFailures, idMap, allItems,
-      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds, restingShortIds: restingShort });
+      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds, forceIncludeIds, restingShortIds: restingShort });
     if (completed) {
       const recheck = runAllChecks(completed, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
       if (!recheck.some(f => f.hard)) {
@@ -2234,7 +2378,7 @@ async function runValidatedLooks({
   // ship only if the completed looks re-validate clean.
   if (lastParsed?.looks?.length && lastFailures.some(f => f.hard && f.type === "shoes")) {
     const completed = salvageByAddingShoes(lastParsed, lastFailures, idMap, allItems,
-      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds, restingShortIds: restingShort });
+      { activeExclusions, occasionSlots, occasion, weather, onlyRescueIds, forceIncludeIds, restingShortIds: restingShort });
     if (completed) {
       const recheck = runAllChecks(completed, idMap, allItems, activeExclusions, occasionSlots, occasion, weather, forceIncludeIds, onlyRescueIds);
       if (!recheck.some(f => f.hard)) {

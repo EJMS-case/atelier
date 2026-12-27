@@ -119,10 +119,13 @@ export function learningHealth({
     const total = (lastTap.inputTokens || 0) + (lastTap.cacheRead || 0) + (lastTap.cacheWrite || 0);
     const pct = total ? Math.round(((lastTap.cacheRead || 0) / total) * 100) : 0;
     const secs = lastTap.firstTokenMs != null ? (lastTap.firstTokenMs / 1000).toFixed(1) : null;
+    // The second look: the score each look got, and what was done about it.
+    const reads = (Array.isArray(lastTap.secondLook) ? lastTap.secondLook : []).map(r =>
+      r.score == null ? "didn't finish" : `${r.score}${r.outcome === "changed" ? ", improved before you saw it" : ""}`);
     rows.push({
       key: "styleme",
       label: "Last Style Me tap",
-      value: `${shortDate(lastTap.at)} · ${pct}% of your closet read from memory${secs ? ` · first look in ${secs}s` : ""}${lastTap.rested ? ` · ${lastTap.rested} piece${lastTap.rested === 1 ? "" : "s"} it was asked to rest` : ""}`,
+      value: `${shortDate(lastTap.at)} · ${pct}% of your closet read from memory${secs ? ` · stylist started in ${secs}s` : ""}${reads.length ? ` · second look: ${reads.join("; ")}` : ""}${lastTap.rested ? ` · ${lastTap.rested} piece${lastTap.rested === 1 ? "" : "s"} it was asked to rest` : ""}`,
       // A repeat tap in one room should read the closet from memory; a
       // look built from rested pieces means rotation is slipping.
       quiet: (lastTap.rested || 0) >= 2,

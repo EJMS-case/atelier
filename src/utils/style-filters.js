@@ -406,7 +406,7 @@ export function describeStyleFilters(filterKeys) {
   // trousers, the hosiery check stripped the tights, the include check failed,
   // and three calls returned nothing (2026-11-23, 26 s).
   const legwearLine = (names) =>
-    `INCLUDE ${names.join(" or ")} — A DIRECT INSTRUCTION, NOT A SUGGESTION: she toggled this on deliberately, so EVERY look is built on a SKIRT or a DRESS (hosiery never goes with full-length trousers or jeans) and carries one pair from the inventory, chosen to the hem and the shoe (tonal with the shoe or hem lengthens the leg; sheer reads evening). Only if the inventory truly has no skirt or dress may you build the look without it.`;
+    `INCLUDE ${names.join(" or ")} — A DIRECT INSTRUCTION, NOT A SUGGESTION: she toggled this on deliberately, so EVERY look is built on a mini or midi SKIRT or DRESS (hosiery never goes with full-length trousers, jeans or a maxi) and carries one pair from the inventory, chosen to the hem and the shoe (tonal with the shoe or hem lengthens the leg; sheer reads evening). Only if the inventory truly has no such skirt or dress may you build the look without it.`;
   for (const [group, types] of Object.entries(onlyByGroup)) {
     const names = types.map((t) => t.label);
     if (GROUP_MODES[group] === "include") {

@@ -10,6 +10,10 @@ it through.
 
 ## Session log
 
+### 2026-12-27 · Style Me's second look; no stockings under a maxi
+
+**Owner** asked why Style Me doesn't use Evaluate's rules, and agreed to a scoring pass and to loosening taste limits; then set stockings under a maxi as a hard rule (CHANGELOG). The added wait and the scores could not be measured in the session (no API key): read the timing rows' `secondLook` first. Two taps on 12-27 lost the stream before any look arrived (33 s and 42 s, then a retry); the cause is unknown.
+
 ### 2026-12-08 · Black + Brown, Most worn, and the worn-record sweep (#322–#325)
 
 **Owner** reported that "Black + Brown" read as five pieces, and that Most worn was wrong ("I haven't worn some of these in weeks"). She then asked for the family to be swept: *"Check everything. Fix everything. Make sure nothing is broken and nothing negates the other."*

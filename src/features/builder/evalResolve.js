@@ -14,6 +14,7 @@
 // Pure: no React, no supabase — scripts/evaluate.test.mjs runs it.
 
 import { resolveRequestedPieces } from "../../utils/free-text-match.js";
+import { isHosieryItem, isMaxiHem } from "../../utils/item-helpers.js";
 
 // The line a move's words make, in the shape requestForPiece writes (colour
 // and shelf as theme words, the name quoted) so the reader lands on the exact
@@ -38,16 +39,25 @@ export function resolveMovePiece(list, words) {
  * @param {{canvas?: Array, available?: Array}} ctx    the canvas items and the pool
  */
 export function resolveEvalMoves(evaluation, { canvas = [], available = [] } = {}) {
-  const inPieces = (m) => resolveMovePiece(available, { name: m.in, color: m.inColor, brand: m.inBrand });
+  // No move may leave stockings under a maxi (owner, 2026-12-27): not by
+  // adding the pair, and not by swapping in the maxi. A pair she already put
+  // under one is hers; another pair may take its place.
+  const pairsThem = (inn, outs) => {
+    if (!isHosieryItem(inn) && !isMaxiHem(inn)) return false;
+    const rest = canvas.filter(c => !outs.includes(c));
+    const hers = canvas.some(isMaxiHem) && canvas.some(isHosieryItem);
+    return isHosieryItem(inn) ? rest.some(isMaxiHem) && !hers : rest.some(isHosieryItem);
+  };
+  const inPieces = (m, outs = []) => resolveMovePiece(available, { name: m.in, color: m.inColor, brand: m.inBrand })
+    .filter(it => !pairsThem(it, outs));
   // A move whose IN piece is not one she owns is dropped, never shown greyed
   // out (owner, 2026-11-22: "make sure … evaluator … does NOT include or
   // suggest anything I do not own"). The prompt already says closet-only;
   // this is the check behind it.
-  const swaps = (evaluation?.swaps || []).map(m => ({
-    ...m,
-    outPieces: m.out ? resolveMovePiece(canvas, { name: m.out }) : [],
-    inPieces: inPieces(m),
-  })).filter(m => m.inPieces.length > 0);
+  const swaps = (evaluation?.swaps || []).map(m => {
+    const outPieces = m.out ? resolveMovePiece(canvas, { name: m.out }) : [];
+    return { ...m, outPieces, inPieces: inPieces(m, outPieces) };
+  }).filter(m => m.inPieces.length > 0);
   const adds = (evaluation?.adds || []).map(m => ({ ...m, inPieces: inPieces(m) })).filter(m => m.inPieces.length > 0);
   return { swaps, adds };
 }

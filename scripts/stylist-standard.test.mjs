@@ -151,11 +151,12 @@ test("weather is the validator's read: a pullover on a Hot day is flagged", () =
   assert.ok(r.against.some(v => /too warm for Hot/.test(v)), r.against.join("\n"));
 });
 
-test("two statement pieces are a violation; one is reported, not flagged", () => {
+test("statement pieces are counted for the stylist, never held against a look (2026-12-27)", () => {
   const printed = blouse({ pattern: "floral" });
   const plaid = trouser({ pattern: "plaid" });
   const two = readLook([printed, plaid, pump()], { occasions: ["Casual"] });
-  assert.ok(two.against.some(v => /2 statement pieces/.test(v)), two.against.join("\n"));
+  assert.deepEqual(two.against, []);
+  assert.match(two.text, /Statement pieces: .*\(2\)\. She usually keeps it to one; judge/);
   const one = readLook([printed, trouser(), pump()], { occasions: ["Casual"] });
   assert.deepEqual(one.against, []);
   assert.match(one.text, /Statement pieces: .*\(1\)/);
@@ -379,10 +380,6 @@ test("the look facts never cite a line of the standard, and the validator's retr
   assert.equal(
     advisoryPhrasing("Look 1: Work — her office is business professional: a tank takes a layer. Add a Knits or Outerwear layer (HC_SHOULDER)."),
     "Work — her office is business professional: a tank takes a layer. Add a Knits or Outerwear layer.",
-  );
-  assert.equal(
-    advisoryPhrasing('Look 2 has 2 statement pieces (a, b) — only ONE per look. Pair the most important one with quiet neutrals; swap the rest for solids.'),
-    "has 2 statement pieces (a, b) — she keeps a look to one statement. Pair the most important one with quiet neutrals; swap the rest for solids.",
   );
   assert.equal(advisoryPhrasing("Look 1 pairs hosiery \"x\" with a full-length bottom — hosiery is legwear for skirts and dresses only. Drop it."),
     "pairs hosiery \"x\" with a full-length bottom — hosiery is legwear for skirts and dresses only.");

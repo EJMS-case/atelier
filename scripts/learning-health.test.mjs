@@ -51,7 +51,9 @@ test("formality: filed, read from the line, unknown — and a mostly-unknown clo
 test("the last Style Me tap: cache share, first look, and rested pieces", () => {
   const lastTap = { at: "2026-12-08T14:00:00Z", inputTokens: 3000, cacheRead: 27000, cacheWrite: 0, firstTokenMs: 3200, rested: 0 };
   const r = row(learningHealth({ lastTap, now: NOW }), "styleme");
-  assert.match(r.value, /90% of your closet read from memory · first look in 3\.2s/);
+  assert.match(r.value, /90% of your closet read from memory · stylist started in 3\.2s/);
+  const judged = row(learningHealth({ lastTap: { ...lastTap, secondLook: [{ score: 7, outcome: "changed" }, { score: null, outcome: "timeout" }] }, now: NOW }), "styleme");
+  assert.match(judged.value, /second look: 7, improved before you saw it; didn't finish/);
   assert.equal(r.quiet, false);
   assert.equal(row(learningHealth({ lastTap: { ...lastTap, rested: 2 }, now: NOW }), "styleme").quiet, true);
 });
